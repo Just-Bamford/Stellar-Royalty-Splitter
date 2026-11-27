@@ -53,6 +53,8 @@ import math
 import sys
 from datetime import date, datetime, timedelta, timezone
 
+import utils.transport
+import utils.session
 MODEL_VERSION = "1.0.0"
 
 # Candidate seasonal periods (in days) to test via autocorrelation.
