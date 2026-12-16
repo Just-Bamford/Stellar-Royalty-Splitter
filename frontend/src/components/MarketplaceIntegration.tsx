@@ -36,6 +36,7 @@ export default function MarketplaceIntegration() {
   const loadLinked = useCallback(async () => {
     try {
       const res = await fetch("/api/v1/marketplaces/linked");
+      // SAFE: Error message constructed with status code for debugging, not user input
       if (!res.ok) throw new Error(`Failed to load linked collections (${res.status})`);
       const data = await res.json();
       setLinked(data.collections ?? []);
@@ -59,6 +60,7 @@ export default function MarketplaceIntegration() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ walletAddress, chain }),
       });
+      // SAFE: Error message constructed with status code for debugging, not user input
       if (!res.ok) throw new Error(`Discovery failed (${res.status})`);
       const data = await res.json();
       setDiscovered(data.collections ?? []);
@@ -80,6 +82,7 @@ export default function MarketplaceIntegration() {
           contractId,
         }),
       });
+      // SAFE: Error message constructed with status code for debugging, not user input
       if (!res.ok) throw new Error(`Link failed (${res.status})`);
       await loadLinked();
     } catch (err) {
@@ -97,6 +100,7 @@ export default function MarketplaceIntegration() {
           collectionKey: entry.collectionKey,
         }),
       });
+      // SAFE: Error message constructed with status code for debugging, not user input
       if (!res.ok) throw new Error(`Unlink failed (${res.status})`);
       await loadLinked();
     } catch (err) {
