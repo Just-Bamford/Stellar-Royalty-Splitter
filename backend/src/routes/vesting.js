@@ -21,6 +21,14 @@ const router = express.Router();
 
 /**
  * #983: Time-locked vesting contracts for team incentives
+ *
+ * ROUTE ORDERING NOTE (#1524):
+ * Express matches routes in definition order. All routes with literal path
+ * segments (e.g. /releasable, /beneficiary/:address, /statistics/:beneficiary,
+ * /contract/:contractId) MUST be defined BEFORE the parameterised route
+ * /:scheduleId. If /:scheduleId appears first, Express treats the literal
+ * segment as the scheduleId parameter, making those specific routes
+ * unreachable. Always add new literal-segment routes above /:scheduleId.
  */
 
 /**
@@ -87,7 +95,9 @@ router.post("/vesting/create", attachRole, requireRole("admin"), (req, res) => {
 
 /**
  * GET /api/v1/vesting/releasable
- * Get all schedules with releasable tokens (admin only)
+ * Get all schedules with releasable tokens (admin only).
+ *
+ * MUST remain before GET /vesting/:scheduleId — see route ordering note above.
  */
 router.get("/vesting/releasable", attachRole, requireRole("admin"), (req, res) => {
   try {
@@ -104,8 +114,94 @@ router.get("/vesting/releasable", attachRole, requireRole("admin"), (req, res) =
 });
 
 /**
+ * GET /api/v1/vesting/beneficiary/:address
+ * Get all vesting schedules for a beneficiary.
+ *
+ * MUST remain before GET /vesting/:scheduleId — see route ordering note above.
+ */
+router.get("/vesting/beneficiary/:address", attachRole, requireRole("viewer"), (req, res) => {
+  try {
+    const { address } = req.params;
+    if (!validateStellarAddress(address, res)) return;
+    const schedules = getVestingSchedulesByBeneficiary(address);
+
+    // Calculate current vested amounts for each schedule
+    const schedulesWithVested = schedules.map((schedule) => {
+      const vested = calculateVestedAmount(schedule.id);
+      return {
+        ...schedule,
+        ...vested,
+      };
+    });
+
+    res.json({
+      success: true,
+      schedules: schedulesWithVested,
+    });
+  } catch (err) {
+    logger.error("Failed to get beneficiary schedules", { error: err.message });
+    return sendError(res, 500, "server_error", "Failed to get beneficiary schedules");
+  }
+});
+
+/**
+ * GET /api/v1/vesting/statistics/:beneficiary
+ * Get vesting statistics for a beneficiary.
+ *
+ * MUST remain before GET /vesting/:scheduleId — see route ordering note above.
+ */
+router.get("/vesting/statistics/:beneficiary", attachRole, requireRole("viewer"), (req, res) => {
+  try {
+    const { beneficiary } = req.params;
+    if (!validateStellarAddress(beneficiary, res)) return;
+    const stats = getVestingStatistics(beneficiary);
+
+    res.json({
+      success: true,
+      statistics: stats,
+    });
+  } catch (err) {
+    logger.error("Failed to get vesting statistics", { error: err.message });
+    return sendError(res, 500, "server_error", "Failed to get vesting statistics");
+  }
+});
+
+/**
+ * GET /api/v1/vesting/contract/:contractId
+ * Get all vesting schedules for a contract.
+ *
+ * MUST remain before GET /vesting/:scheduleId — see route ordering note above.
+ */
+router.get("/vesting/contract/:contractId", attachRole, requireRole("viewer"), (req, res) => {
+  try {
+    const { contractId } = req.params;
+    const schedules = getVestingSchedulesByContract(contractId);
+
+    // Calculate current vested amounts for each schedule
+    const schedulesWithVested = schedules.map((schedule) => {
+      const vested = calculateVestedAmount(schedule.id);
+      return {
+        ...schedule,
+        ...vested,
+      };
+    });
+
+    res.json({
+      success: true,
+      schedules: schedulesWithVested,
+    });
+  } catch (err) {
+    logger.error("Failed to get contract schedules", { error: err.message });
+    return sendError(res, 500, "server_error", "Failed to get contract schedules");
+  }
+});
+
+// ─── Parameterised routes (:scheduleId) ──────────────────────────────────────
+// All literal-segment routes above MUST stay above this line.
+
+/**
  * GET /api/v1/vesting/:scheduleId
- * Get vesting schedule details with current vested amount
+ * Get vesting schedule details with current vested amount.
  */
 router.get("/vesting/:scheduleId", attachRole, requireRole("viewer"), (req, res) => {
   try {
@@ -171,83 +267,6 @@ router.post("/vesting/:scheduleId/release", attachRole, requireRole("operator"),
       return sendError(res, 400, "invalid_request", err.message);
     }
     return sendError(res, 500, "server_error", "Failed to release vested tokens");
-  }
-});
-
-/**
- * GET /api/v1/vesting/beneficiary/:address
- * Get all vesting schedules for a beneficiary
- */
-router.get("/vesting/beneficiary/:address", attachRole, requireRole("viewer"), (req, res) => {
-  try {
-    const { address } = req.params;
-    if (!validateStellarAddress(address, res)) return;
-    const schedules = getVestingSchedulesByBeneficiary(address);
-
-    // Calculate current vested amounts for each schedule
-    const schedulesWithVested = schedules.map((schedule) => {
-      const vested = calculateVestedAmount(schedule.id);
-      return {
-        ...schedule,
-        ...vested,
-      };
-    });
-
-    res.json({
-      success: true,
-      schedules: schedulesWithVested,
-    });
-  } catch (err) {
-    logger.error("Failed to get beneficiary schedules", { error: err.message });
-    return sendError(res, 500, "server_error", "Failed to get beneficiary schedules");
-  }
-});
-
-/**
- * GET /api/v1/vesting/statistics/:beneficiary
- * Get vesting statistics for a beneficiary
- */
-router.get("/vesting/statistics/:beneficiary", attachRole, requireRole("viewer"), (req, res) => {
-  try {
-    const { beneficiary } = req.params;
-    if (!validateStellarAddress(beneficiary, res)) return;
-    const stats = getVestingStatistics(beneficiary);
-
-    res.json({
-      success: true,
-      statistics: stats,
-    });
-  } catch (err) {
-    logger.error("Failed to get vesting statistics", { error: err.message });
-    return sendError(res, 500, "server_error", "Failed to get vesting statistics");
-  }
-});
-
-/**
- * GET /api/v1/vesting/contract/:contractId
- * Get all vesting schedules for a contract
- */
-router.get("/vesting/contract/:contractId", attachRole, requireRole("viewer"), (req, res) => {
-  try {
-    const { contractId } = req.params;
-    const schedules = getVestingSchedulesByContract(contractId);
-
-    // Calculate current vested amounts for each schedule
-    const schedulesWithVested = schedules.map((schedule) => {
-      const vested = calculateVestedAmount(schedule.id);
-      return {
-        ...schedule,
-        ...vested,
-      };
-    });
-
-    res.json({
-      success: true,
-      schedules: schedulesWithVested,
-    });
-  } catch (err) {
-    logger.error("Failed to get contract schedules", { error: err.message });
-    return sendError(res, 500, "server_error", "Failed to get contract schedules");
   }
 });
 

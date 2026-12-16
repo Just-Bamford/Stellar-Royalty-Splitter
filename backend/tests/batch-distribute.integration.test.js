@@ -49,7 +49,6 @@ await jest.unstable_mockModule("../src/stellar.js", () => ({
   bytes32ToScVal: jest.fn((v) => v),
   i128ToScVal: jest.fn((v) => v),
   u32ToScVal: jest.fn((n) => n),
-  vecToScVal: jest.fn((v) => v),
   getRecommendedFee: jest.fn(async () => "12345"),
   // Complete server mock with all necessary methods
   server: {

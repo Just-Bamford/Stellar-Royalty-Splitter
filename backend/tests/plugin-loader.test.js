@@ -175,7 +175,9 @@ describe("loadAllPlugins", () => {
       expect(names).toContain(nameA);
       expect(names).toContain(nameB);
     } finally {
+      // eslint-disable-next-line no-empty
       try { fs.unlinkSync(realFileA); } catch (_) {}
+      // eslint-disable-next-line no-empty
       try { fs.unlinkSync(realFileB); } catch (_) {}
     }
   });
@@ -208,7 +210,9 @@ describe("loadAllPlugins", () => {
       expect(count).toBeGreaterThanOrEqual(1);
       expect(listPlugins().map((p) => p.name)).toContain(goodName);
     } finally {
+      // eslint-disable-next-line no-empty
       try { fs.unlinkSync(badFile); } catch (_) {}
+      // eslint-disable-next-line no-empty
       try { fs.unlinkSync(goodFile); } catch (_) {}
     }
   });

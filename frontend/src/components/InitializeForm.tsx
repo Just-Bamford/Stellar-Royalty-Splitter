@@ -418,6 +418,7 @@ export default function InitializeForm({
         setCollaborators([{ address: "", basisPoints: "" }]);
         setTouched({});
         setErrors({});
+        clearSavedDraft();
         clearStatus();
         setStatus("ok", `Initialized. Tx: ${hash}`);
         onSuccess();

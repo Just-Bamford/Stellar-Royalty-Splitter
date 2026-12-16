@@ -130,6 +130,8 @@ export default function CollaboratorTable({ contractId, refreshKey }: Props) {
   } = useCollaborators(contractId);
   const {
     data: analyticsRes,
+    isLoading: analyticsLoading,
+    isError: analyticsError,
     refetch: refetchAnalytics,
   } = useAnalytics(contractId);
 
@@ -427,12 +429,17 @@ export default function CollaboratorTable({ contractId, refreshKey }: Props) {
         <div className="collab-filter-group">
           <span className="collab-filter-label">Status</span>
           <select
-            className="collab-filter-select"
+            className={`collab-filter-select${paymentData === null ? " collab-filter-select--disabled" : ""}`}
             value={filters.paymentStatus}
             disabled={paymentData === null}
+            aria-disabled={paymentData === null ? "true" : undefined}
             title={
               paymentData === null
-                ? "Payment data unavailable — connect wallet and fetch analytics to enable"
+                ? analyticsLoading
+                  ? "Payment status filter unavailable (analytics data loading)"
+                  : analyticsError
+                    ? "Payment status filter unavailable (analytics data failed to load)"
+                    : "Payment status filter unavailable (analytics data loading)"
                 : undefined
             }
             onChange={(e) =>
@@ -443,6 +450,7 @@ export default function CollaboratorTable({ contractId, refreshKey }: Props) {
             }
             aria-label="Filter by payment status"
             aria-describedby={paymentData === null ? "payment-status-hint" : undefined}
+            data-testid="payment-status-filter"
           >
             <option value="all">All statuses</option>
             <option value="paid">Paid</option>
@@ -454,11 +462,21 @@ export default function CollaboratorTable({ contractId, refreshKey }: Props) {
               className="collab-filter-hint-text"
               aria-live="polite"
             >
-              Connect wallet to enable
+              {analyticsLoading ? "Loading…" : analyticsError ? "Unavailable" : "Loading…"}
             </span>
           )}
           {paymentData === null && (
-            <span className="collab-filter-hint" title="Payment status data is not yet available" aria-hidden="true">
+            <span
+              className="collab-filter-hint"
+              title={
+                analyticsLoading
+                  ? "Payment status filter unavailable (analytics data loading)"
+                  : analyticsError
+                    ? "Payment status filter unavailable (analytics data failed to load)"
+                    : "Payment status filter unavailable (analytics data loading)"
+              }
+              aria-hidden="true"
+            >
               ⚘
             </span>
           )}
