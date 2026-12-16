@@ -15,7 +15,7 @@ import { addAuditLog } from "../database/index.js";
 import logger from "../logger.js";
 import { server, addressToScVal, networkPassphrase } from "../stellar.js";
 import StellarSdk from "@stellar/stellar-sdk";
-import { deliverWebhooks } from "../webhook-delivery.js";
+import { deliverScheduleWebhooks } from "../webhook-delivery.js";
 import { broadcastTransactionStatus } from "../websocket.js";
 
 const { Contract, TransactionBuilder, BASE_FEE, Account, SorobanRpc } = StellarSdk;
@@ -93,12 +93,11 @@ export async function runPaymentSchedules() {
         );
 
         // Notify webhooks of failure
-        deliverWebhooks(schedule.contractId, {
-          event: "scheduled_distribution_failed",
+        deliverScheduleWebhooks(schedule.contractId, "schedule.failed", {
           scheduleId: schedule.id,
-          scheduleName: schedule.name,
+          name: schedule.name,
+          type: schedule.type,
           error: simulationError,
-          timestamp: nowIso,
         });
 
         // Broadcast transaction status via WebSocket
@@ -148,13 +147,12 @@ export async function runPaymentSchedules() {
       });
 
       // Notify webhooks of successful trigger
-      deliverWebhooks(schedule.contractId, {
-        event: "scheduled_distribution_triggered",
+      deliverScheduleWebhooks(schedule.contractId, "schedule.triggered", {
         scheduleId: schedule.id,
-        scheduleName: schedule.name,
+        name: schedule.name,
+        type: schedule.type,
         transactionId,
         estimatedFee,
-        timestamp: nowIso,
       });
 
       // Broadcast transaction status via WebSocket

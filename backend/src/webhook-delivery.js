@@ -146,6 +146,29 @@ export function deliverDistributeWebhooks(transaction) {
   deliverWebhooks(transaction.contractId, payload);
 }
 
+/**
+ * Fire schedule event webhooks (created, updated, deleted, released, etc.).
+ * Runs asynchronously; errors are logged but do not block the caller.
+ * Failed deliveries are persisted to the database for background retry.
+ *
+ * @param {string} contractId
+ * @param {string} event - e.g., "schedule.created", "schedule.updated", "schedule.deleted", "schedule.released"
+ * @param {object} scheduleData - Schedule metadata to include in payload
+ */
+export function deliverScheduleWebhooks(contractId, event, scheduleData) {
+  const payload = {
+    event,
+    contractId,
+    scheduleId: scheduleData.scheduleId,
+    scheduleName: scheduleData.name,
+    type: scheduleData.type,
+    timestamp: new Date().toISOString(),
+    ...scheduleData,
+  };
+
+  deliverWebhooks(contractId, payload);
+}
+
 export const _config = {
   WEBHOOK_TIMEOUT_MS,
   MAX_WEBHOOK_RETRIES,
