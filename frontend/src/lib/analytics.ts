@@ -168,6 +168,19 @@ class Analytics {
     }
   }
 
+  /**
+   * Fail-open consent handling (#1559): when consent data is missing or fails
+   * to load, operations must still proceed. Analytics stays disabled (assume
+   * no consent) and the error is logged for diagnostics.
+   */
+  handleConsentUnavailable(error?: unknown): void {
+    this.trackingConsent = false;
+    this.enabled = false;
+    this.buffer = [];
+    // eslint-disable-next-line no-console
+    console.error("[analytics] consent data unavailable; analytics disabled", error);
+  }
+
   isEnabled(): boolean {
     return this.enabled;
   }
@@ -185,8 +198,10 @@ class Analytics {
 
   dispatch(name: AnalyticsEvent, props: EventProps = {}): void {
     if (!this.enabled) return;
-    // No preference is stored/opted in by default, so tracking stays off.
-    if (this.trackingConsent === false) return;
+    // Only dispatch when the user has explicitly opted in. Missing consent
+    // data (null) is treated as "do not send analytics" without blocking
+    // any user operations.
+    if (this.trackingConsent !== true) return;
     if (!ALLOWED_EVENTS.has(name)) return;
     const event: DispatchedEvent = {
       name,

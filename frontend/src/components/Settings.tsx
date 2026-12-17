@@ -7,6 +7,10 @@ import {
 import { useUIStore } from "../store/uiStore";
 import { useSettingsStore } from "../store/settingsStore";
 import { useContractsStore } from "../store/contractsStore";
+import {
+  getAnalyticsConsent,
+  setAnalyticsConsent,
+} from "../utils/analytics";
 
 import { CopyButton } from "./CopyButton";
 import { PaymentPreferences } from "./PaymentPreferences";
@@ -39,6 +43,27 @@ export const Settings: React.FC<SettingsProps> = ({
   const [saveStatus, setSaveStatus] = useState<string | null>(null);
   const [newContractId, setNewContractId] = useState("");
   const [contractError, setContractError] = useState<string | null>(null);
+  const [analyticsConsent, setAnalyticsConsentState] = useState<boolean>(() => {
+    try {
+      return getAnalyticsConsent() === true;
+    } catch {
+      return false;
+    }
+  });
+
+  const handleAnalyticsConsentToggle = () => {
+    const next = !analyticsConsent;
+    setAnalyticsConsentState(next);
+    try {
+      setAnalyticsConsent(next);
+      showSaveStatus(
+        next ? "✓ Analytics enabled!" : "✓ Analytics disabled!",
+      );
+    } catch (error) {
+      console.error("Failed to persist analytics consent:", error);
+      showSaveStatus("✓ Analytics preference updated for this session");
+    }
+  };
 
   const handleToggle = (key: keyof typeof localSettings) => {
     const newValue = !localSettings[key];
@@ -173,6 +198,28 @@ export const Settings: React.FC<SettingsProps> = ({
           </div>
 
           <LanguageSelector />
+
+          <div className="setting-item">
+            <div className="setting-label">
+              <label htmlFor="analyticsConsent">
+                {t("settings.analyticsConsent", "Analytics")}
+              </label>
+              <p className="setting-description">
+                {t(
+                  "settings.analyticsConsentDescription",
+                  "Allow anonymous usage analytics to help improve the app. You can change this at any time.",
+                )}
+              </p>
+            </div>
+            <button
+              className={`toggle-btn ${analyticsConsent ? "active" : ""}`}
+              onClick={handleAnalyticsConsentToggle}
+              id="analyticsConsent"
+              aria-pressed={analyticsConsent}
+            >
+              {analyticsConsent ? t("common.on") : t("common.off")}
+            </button>
+          </div>
         </section>
 
         {/* Tracked Contracts */}

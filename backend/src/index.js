@@ -73,7 +73,7 @@ import { hubspotRouter } from "./routes/crm/hubspot.js";
 import { paymentHoldsRouter } from "./routes/payment-holds.js";
 import { earningsHistoryRouter } from "./routes/earnings-history.js";
 import { versionRouter } from "./routes/version.js";
-import { initializeWebSocket } from "./websocket.js";
+import { initializeWebSocket, closeAllWebSocketConnections } from "./websocket.js";
 import { startSnapshotScheduler } from "./jobs/snapshot-job.js";
 import { startWebhookRetryScheduler } from "./jobs/retry-failed-webhooks.js";
 import { adminApiKeysRouter } from "./routes/admin-api-keys.js";
@@ -750,8 +750,12 @@ async function startServer() {
     server,
     closeDatabase,
     logger,
-    closeWebSocket: () => {
+    timeoutMs: parseInt(process.env.SHUTDOWN_TIMEOUT_MS ?? "10000", 10),
+    closeWebSocket: async () => {
       if (wss) {
+        // Send close frame (1001 = going away) to every connected client so
+        // they can gracefully reconnect before the connection is severed.
+        await closeAllWebSocketConnections(wss, 1001, "Server shutting down");
         wss.close();
         logger.info("WebSocket server closed");
       }
@@ -795,6 +799,9 @@ async function startServer() {
       if (l2WarmingInterval) {
         clearInterval(l2WarmingInterval);
       }
+      if (logRetentionInterval) {
+        clearInterval(logRetentionInterval);
+      }
       if (typeof stopDeprecationTracking === "function") {
         stopDeprecationTracking();
       }
@@ -803,8 +810,12 @@ async function startServer() {
     },
   });
 
-  process.once("SIGTERM", () => handleShutdown("SIGTERM"));
-  process.once("SIGINT", () => handleShutdown("SIGINT"));
+  process.once("SIGTERM", () => {
+    handleShutdown("SIGTERM").then(() => process.exit(0));
+  });
+  process.once("SIGINT", () => {
+    handleShutdown("SIGINT").then(() => process.exit(0));
+  });
 }
 
 startServer().catch((error) => {

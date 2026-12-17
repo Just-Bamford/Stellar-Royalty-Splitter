@@ -14,31 +14,39 @@ interface NavigationProps {
   wsConnected?: boolean;
 }
 
-const NAV_ITEMS = [
+export interface NavItem {
+  id: string;
+  labelKey: string;
+  icon: string;
+}
+
+// Hoisted to module scope so items are created once and never duplicated on
+// re-render (#1554). Main sections come first, followed by admin/settings.
+export const NAV_ITEMS: readonly NavItem[] = [
   { id: "dashboard", labelKey: "dashboard", icon: "📊" },
   { id: "earnings-dashboard", labelKey: "earningsDashboard", icon: "💎" },
   { id: "earnings-history", labelKey: "earningsHistory", icon: "💹" },
+  { id: "earnings", labelKey: "multiContractEarnings", icon: "💵" },
   { id: "onboarding", labelKey: "onboarding", icon: "🚀" },
   { id: "transactions", labelKey: "transactions", icon: "📋" },
   { id: "timeline", labelKey: "timeline", icon: "🕐" },
   { id: "forecast", labelKey: "forecast", icon: "📈" },
   { id: "tokenomics", labelKey: "tokenomics", icon: "🪙" },
-  { id: "earnings", labelKey: "multiContractEarnings", icon: "💵" },
+  { id: "impact", labelKey: "impact", icon: "🌱" },
+  { id: "disputes", labelKey: "disputes", icon: "⚖️" },
+  { id: "tax-info", labelKey: "taxInfo", icon: "🧾" },
+  { id: "payment-holds", labelKey: "paymentHolds", icon: "⏸️" },
+  { id: "profile", labelKey: "userProfile", icon: "👤" },
+  { id: "feed", labelKey: "activityFeed", icon: "📡" },
+  { id: "forum", labelKey: "communityForum", icon: "💬" },
   { id: "admin", labelKey: "admin", icon: "👑" },
   { id: "feature-flags", labelKey: "featureFlags", icon: "🚩" },
   { id: "initialize", labelKey: "initialize", icon: "⚙️" },
   { id: "distribute", labelKey: "distribute", icon: "💰" },
   { id: "secondary", labelKey: "secondary", icon: "🔄" },
   { id: "health", labelKey: "health", icon: "🏥" },
-  { id: "disputes", labelKey: "disputes", icon: "⚖️" },
-  { id: "impact", labelKey: "impact", icon: "🌱" },
   { id: "webhooks", labelKey: "webhooks", icon: "🔔" },
   { id: "bulk-import", labelKey: "bulkImport", icon: "📥" },
-  { id: "tax-info", labelKey: "taxInfo", icon: "🧾" },
-  { id: "payment-holds", labelKey: "paymentHolds", icon: "⏸️" },
-  { id: "profile", labelKey: "userProfile", icon: "👤" },
-  { id: "feed", labelKey: "activityFeed", icon: "📡" },
-  { id: "forum", labelKey: "communityForum", icon: "💬" },
   { id: "settings", labelKey: "settings", icon: "⚡" },
 ];
 

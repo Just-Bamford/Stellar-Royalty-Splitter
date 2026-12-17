@@ -2,9 +2,11 @@ import { WebSocketServer } from "ws";
 import logger from "./logger.js";
 
 const clients = new Map();
+let activeWss = null;
 
 export function initializeWebSocket(server) {
   const wss = new WebSocketServer({ server, path: "/ws" });
+  activeWss = wss;
 
   wss.on("connection", (ws, req) => {
     const ip = req.socket.remoteAddress;
@@ -143,10 +145,107 @@ export function initializeWebSocket(server) {
     });
   }, 30000);
 
-  wss.on("close", () => clearInterval(interval));
+  wss.on("close", () => {
+    clearInterval(interval);
+    if (activeWss === wss) {
+      activeWss = null;
+    }
+  });
 
   logger.info("WebSocket server initialized on /ws");
   return wss;
+}
+
+/**
+ * Close all connected WebSocket clients gracefully with close code 1001
+ * (going away), wait briefly for close handshakes, then forcibly terminate
+ * any sockets that are still open.
+ *
+ * @param {object} [options]
+ * @param {number} [options.gracePeriodMs=1000] - time to wait for close handshakes
+ * @param {WebSocketServer} [options.wss] - WebSocket server to close (defaults to active server)
+ * @returns {Promise<void>}
+ */
+export async function closeAllWebSocketConnections(options = {}) {
+  const { gracePeriodMs = 1000, wss = activeWss } = options;
+  const sockets = new Set();
+
+  if (wss && wss.clients) {
+    wss.clients.forEach((ws) => sockets.add(ws));
+  }
+  clients.forEach((set) => {
+    set.forEach((ws) => sockets.add(ws));
+  });
+
+  if (sockets.size === 0) {
+    if (wss) {
+      await new Promise((resolve) => {
+        try {
+          wss.close(() => resolve());
+        } catch {
+          resolve();
+        }
+      });
+    }
+    return;
+  }
+
+  const closePromises = [];
+  sockets.forEach((ws) => {
+    if (ws._timeout) {
+      clearTimeout(ws._timeout);
+      ws._timeout = null;
+    }
+    if (ws.readyState === 1) {
+      closePromises.push(
+        new Promise((resolve) => {
+          const done = () => resolve();
+          ws.once("close", done);
+          try {
+            ws.close(1001, "Server shutting down");
+          } catch {
+            done();
+          }
+        })
+      );
+    } else if (ws.readyState === 0) {
+      try {
+        ws.terminate();
+      } catch {
+        // ignore
+      }
+    }
+  });
+
+  if (closePromises.length > 0) {
+    await Promise.race([
+      Promise.all(closePromises),
+      new Promise((resolve) => setTimeout(resolve, gracePeriodMs)),
+    ]);
+  }
+
+  // Forcibly terminate any sockets still open after the grace period
+  sockets.forEach((ws) => {
+    if (ws.readyState !== 3) {
+      try {
+        ws.terminate();
+      } catch {
+        // ignore
+      }
+    }
+  });
+
+  clients.clear();
+
+  if (wss) {
+    await new Promise((resolve) => {
+      try {
+        wss.close(() => resolve());
+      } catch {
+        resolve();
+      }
+    });
+  }
 }
 
 export function sendNotification(walletAddress, notification) {

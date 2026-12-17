@@ -288,6 +288,38 @@ export interface SLAStats {
   maxLatencyMs: number | null;
 }
 
+// Secondary sales cache: scoped per contract (and query params) with a 2-minute TTL.
+export const SECONDARY_SALES_CACHE_TTL_MS = 120000;
+
+interface SecondarySalesCacheEntry {
+  data: { sales: SecondarySale[]; total: number };
+  createdAt: number;
+}
+
+const secondarySalesCache = new Map<string, SecondarySalesCacheEntry>();
+
+function secondarySalesCacheKey(
+  contractId: string,
+  limit: number,
+  offset: number,
+  nftId?: string
+): string {
+  return `${contractId}|${limit}|${offset}|${nftId ?? ""}`;
+}
+
+export function clearSecondarySalesCache(contractId?: string): void {
+  if (contractId === undefined) {
+    secondarySalesCache.clear();
+    return;
+  }
+  const prefix = `${contractId}|`;
+  for (const key of Array.from(secondarySalesCache.keys())) {
+    if (key.startsWith(prefix)) {
+      secondarySalesCache.delete(key);
+    }
+  }
+}
+
 export const api = {
   // Generic HTTP methods
   get,
@@ -504,10 +536,25 @@ export const api = {
       numberOfSales: number;
       totalRoyalties: string;
     }>("/secondary-royalty/distribute", body, keypair),
-  getSecondarySales: (contractId: string, limit = 50, offset = 0, nftId?: string) =>
-    get<{ sales: SecondarySale[]; total: number }>(
+  getSecondarySales: (contractId: string, limit = 50, offset = 0, nftId?: string) => {
+    const key = secondarySalesCacheKey(contractId, limit, offset, nftId);
+    const cached = secondarySalesCache.get(key);
+    if (cached) {
+      if (Date.now() - cached.createdAt > SECONDARY_SALES_CACHE_TTL_MS) {
+        secondarySalesCache.delete(key);
+      } else {
+        return Promise.resolve(cached.data);
+      }
+    }
+    return get<{ sales: SecondarySale[]; total: number }>(
       `/secondary-royalty/sales/${contractId}?limit=${limit}&offset=${offset}${nftId ? `&nftId=${nftId}` : ""}`
-    ),
+    ).then((data) => {
+      secondarySalesCache.set(key, { data, createdAt: Date.now() });
+      return data;
+    });
+  },
+
+  clearSecondarySalesCache,
 
   getSecondaryRoyaltyDistributions: (contractId: string, limit = 50, offset = 0) =>
     get<{

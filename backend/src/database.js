@@ -21,9 +21,42 @@ export function countWrite() {
   }
 }
 
-// Final checkpoint on clean shutdown.
-process.on("exit", () => db.pragma("wal_checkpoint(TRUNCATE)"));
+// Close the database connection cleanly. Performs a final WAL checkpoint
+// (best-effort) and closes the SQLite handle. Safe to call multiple times.
+let _dbClosed = false;
+export function closeDatabase() {
+  if (_dbClosed) return;
+  _dbClosed = true;
+  try {
+    if (db.open) {
+      db.pragma("wal_checkpoint(TRUNCATE)");
+    }
+  } catch (err) {
+    logger.warn(`WAL checkpoint during shutdown failed: ${err.message}`);
+  }
+  try {
+    if (db.open) {
+      db.close();
+    }
+  } catch (err) {
+    logger.warn(`Database close during shutdown failed: ${err.message}`);
+  }
+}
+
+// Final checkpoint on clean shutdown. Guarded so it does not conflict with
+// closeDatabase() (which is invoked from the graceful shutdown path in index.js).
+process.on("exit", () => {
+  if (_dbClosed) return;
+  try {
+    if (db.open) {
+      db.pragma("wal_checkpoint(TRUNCATE)");
+    }
+  } catch (_) {
+    /* best-effort on exit */
+  }
+});
 // SIGINT and SIGTERM are both handled in index.js via the graceful shutdown path.
+=======
 
 // Initialize database schema
 export function initializeDatabase() {

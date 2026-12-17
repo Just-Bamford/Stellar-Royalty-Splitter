@@ -20,6 +20,8 @@ export function createGracefulShutdownHandler({
   logger,
   onShutdown,
   closeWebSocket,
+  clearTimers,
+  forceCloseWebSocket,
   exit = process.exit,
   timeoutMs = parseInt(process.env.SHUTDOWN_TIMEOUT_MS ?? "10000", 10),
 }) {
@@ -33,45 +35,65 @@ export function createGracefulShutdownHandler({
     logger.info(`${signal} received - starting graceful shutdown`);
 
     let forceTimeout = null;
+    let finished = false;
+
+    const finish = (code) => {
+      if (finished) return;
+      finished = true;
+      if (forceTimeout) {
+        clearTimeout(forceTimeout);
+        forceTimeout = null;
+      }
+      exit(code);
+    };
+
+    const cleanup = () => {
+      try {
+        if (clearTimers) clearTimers();
+        if (onShutdown) onShutdown();
+        closeDatabase();
+        logger.info("Database connection closed");
+      } catch (err) {
+        logger.error("Error during shutdown cleanup", err);
+      }
+    };
+
     if (timeoutMs > 0) {
       forceTimeout = setTimeout(() => {
         logger.error(`Graceful shutdown timed out after ${timeoutMs}ms - forcing exit`);
         try {
-          if (closeWebSocket) closeWebSocket();
-          if (onShutdown) onShutdown();
-          closeDatabase();
+          if (forceCloseWebSocket) forceCloseWebSocket();
+          else if (closeWebSocket) closeWebSocket();
         } catch (err) {
-          logger.error("Error during force shutdown cleanup", err);
+          logger.error("Error while force closing WebSocket connections", err);
         }
-        exit(1);
+        cleanup();
+        finish(0);
       }, timeoutMs);
       if (typeof forceTimeout.unref === "function") {
         forceTimeout.unref();
       }
     }
 
-    server.close((serverErr) => {
-      if (forceTimeout) {
-        clearTimeout(forceTimeout);
-      }
+    // Close WebSocket connections first with close code 1001 (going away)
+    // so clients receive a close frame before the HTTP server is torn down.
+    try {
+      if (closeWebSocket) closeWebSocket(1001);
+    } catch (wsErr) {
+      logger.error("Error while closing WebSocket connections", wsErr);
+    }
 
+    server.close((serverErr) => {
       if (serverErr) {
         logger.error("Error while closing HTTP server", serverErr);
       } else {
         logger.info("HTTP server closed after pending requests completed");
       }
 
-      try {
-        if (closeWebSocket) closeWebSocket();
-        if (onShutdown) onShutdown();
-        closeDatabase();
-        logger.info("Database connection closed");
-      } catch (dbErr) {
-        logger.error("Error while closing database", dbErr);
-      }
+      cleanup();
 
       logger.info("Graceful shutdown complete");
-      exit(serverErr ? 1 : 0);
+      finish(serverErr ? 1 : 0);
     });
   };
 }

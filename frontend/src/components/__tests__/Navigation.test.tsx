@@ -1,7 +1,7 @@
 import { render, screen, fireEvent } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { describe, it, expect, vi } from "vitest";
-import { Navigation } from "../Navigation";
+import { Navigation, navItems } from "../Navigation";
 
 vi.mock("../NotificationBell", () => ({
   NotificationBell: () => <div data-testid="notification-badge" />,
@@ -125,6 +125,46 @@ describe("Navigation — mobile menu", () => {
   test("renders without wallet address", () => {
     setup({ walletAddress: null });
     expect(screen.getByText("Disconnected")).toBeDefined();
+  });
+});
+
+describe("Navigation — navItems configuration", () => {
+  test("navItems has no duplicate entries", () => {
+    const ids = navItems.map((item) => item.id);
+    expect(new Set(ids).size).toBe(ids.length);
+
+    const labels = navItems.map((item) => item.label);
+    expect(new Set(labels).size).toBe(labels.length);
+  });
+
+  test("every navItem has a unique id and label", () => {
+    navItems.forEach((item) => {
+      expect(typeof item.id).toBe("string");
+      expect(item.id.length).toBeGreaterThan(0);
+      expect(typeof item.label).toBe("string");
+      expect(item.label.length).toBeGreaterThan(0);
+    });
+  });
+
+  test("navItems contains the expected entries including distinct earnings labels", () => {
+    const labels = navItems.map((item) => item.label);
+    expect(labels).toContain("Dashboard");
+    expect(labels).toContain("Distribute");
+    expect(labels).toContain("Earnings Dashboard");
+    expect(labels).toContain("Multi-Contract Earnings");
+    expect(labels).toContain("Settings");
+  });
+
+  test("navItems are rendered in the expected order", () => {
+    setup();
+    const navButtons = screen
+      .getAllByRole("button")
+      .filter((button) => button.classList.contains("nav-link"));
+    const renderedLabels = navButtons.map((button) =>
+      button.querySelector(".nav-label")?.textContent?.trim(),
+    );
+
+    expect(renderedLabels).toEqual(navItems.map((item) => item.label));
   });
 });
 
