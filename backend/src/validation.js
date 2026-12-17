@@ -194,12 +194,13 @@ export const webhookDeliveriesQuerySchema = z.object({
     .number({ invalid_type_error: "limit must be a number" })
     .int("limit must be an integer")
     .min(1, "limit must be at least 1")
-    .max(100, "limit must be at most 100")
+    .max(MAX_PAGINATION_LIMIT, `limit must be at most ${MAX_PAGINATION_LIMIT}`)
     .default(10),
   offset: z.coerce
     .number({ invalid_type_error: "offset must be a number" })
     .int("offset must be an integer")
     .min(0, "offset must be >= 0")
+    .max(MAX_PAGINATION_OFFSET, `offset must be at most ${MAX_PAGINATION_OFFSET}`)
     .default(0),
   webhookId: z.coerce
     .number({ invalid_type_error: "webhookId must be a number" })
@@ -479,12 +480,13 @@ export const paginationSchema = z.object({
     .number({ invalid_type_error: "limit must be a number" })
     .int("limit must be an integer")
     .min(1, "limit must be at least 1")
-    .max(100, "limit must be at most 100")
-    .default(10),
+    .max(MAX_PAGINATION_LIMIT, `limit must be at most ${MAX_PAGINATION_LIMIT}`)
+    .default(DEFAULT_PAGINATION_LIMIT),
   offset: z.coerce
     .number({ invalid_type_error: "offset must be a number" })
     .int("offset must be an integer")
     .min(0, "offset must be >= 0")
+    .max(MAX_PAGINATION_OFFSET, `offset must be at most ${MAX_PAGINATION_OFFSET}`)
     .default(0),
 });
 
@@ -535,39 +537,123 @@ export function validateQuery(schema) {
   return (req, res, next) => {
     const result = schema.safeParse(req.query);
     if (!result.success) {
-      return sendValidationError(
-        res,
-        result.error.issues.map((e) => ({
-          field: e.path.join("."),
-          message: e.message,
-        }))
+      const issues = result.error.issues.map((e) => ({
+        field: e.path.join("."),
+        message: e.message,
+      }));
+      const isPaginationIssue = result.error.issues.some(
+        (e) => e.path[0] === "limit" || e.path[0] === "offset"
       );
+      if (isPaginationIssue) {
+        return sendError(
+          res,
+          400,
+          "invalid_pagination",
+          `Invalid pagination parameters. Valid ranges: limit must be an integer between 1 and ${MAX_PAGINATION_LIMIT}; offset must be an integer between 0 and ${MAX_PAGINATION_OFFSET}`,
+          { issues }
+        );
+      }
+      return sendValidationError(res, issues);
     }
     req.query = result.data;
     next();
   };
 }
 
+export const DEFAULT_PAGINATION_LIMIT = 50;
+export const MAX_PAGINATION_LIMIT = 100;
+export const MAX_PAGINATION_OFFSET = 2 ** 31;
+
+/**
+ * Validate pagination parameters (#1552).
+ *
+ * - limit: integer in [1, maxLimit]; values above maxLimit are clamped to
+ *   maxLimit. Defaults to defaultLimit when omitted/undefined.
+ * - offset: integer in [0, MAX_PAGINATION_OFFSET]; defaults to 0.
+ *
+ * Returns { limit, offset } on success, or throws an Error whose `code` is
+ * "invalid_pagination" and whose `details` describe the valid ranges.
+ *
+ * @param {*} limit
+ * @param {*} offset
+ * @param {object} [options]
+ * @param {number} [options.defaultLimit=50]
+ * @param {number} [options.maxLimit=100]
+ */
+export function validatePagination(
+  limit,
+  offset,
+  { defaultLimit = DEFAULT_PAGINATION_LIMIT, maxLimit = MAX_PAGINATION_LIMIT } = {}
+) {
+  const limitRange = `limit must be an integer between 1 and ${maxLimit}`;
+  const offsetRange = `offset must be an integer between 0 and ${MAX_PAGINATION_OFFSET}`;
+
+  const parseInteger = (value, name) => {
+    if (value === undefined || value === null || value === "") return undefined;
+    if (typeof value === "number") {
+      if (!Number.isFinite(value) || !Number.isInteger(value)) {
+        throw paginationError(`${name} must be an integer`, [limitRange, offsetRange]);
+      }
+      return value;
+    }
+    if (typeof value === "string") {
+      const trimmed = value.trim();
+      if (!/^-?\d+$/.test(trimmed)) {
+        throw paginationError(`${name} must be an integer`, [limitRange, offsetRange]);
+      }
+      const parsed = Number(trimmed);
+      if (!Number.isSafeInteger(parsed)) {
+        throw paginationError(`${name} must be an integer`, [limitRange, offsetRange]);
+      }
+      return parsed;
+    }
+    throw paginationError(`${name} must be an integer`, [limitRange, offsetRange]);
+  };
+
+  const rawLimit = parseInteger(limit, "limit");
+  const rawOffset = parseInteger(offset, "offset");
+
+  const resolvedLimit = rawLimit === undefined ? defaultLimit : rawLimit;
+  if (resolvedLimit < 1) {
+    throw paginationError(limitRange, [limitRange, offsetRange]);
+  }
+  const resolvedOffset = rawOffset === undefined ? 0 : rawOffset;
+  if (resolvedOffset < 0 || resolvedOffset > MAX_PAGINATION_OFFSET) {
+    throw paginationError(offsetRange, [limitRange, offsetRange]);
+  }
+
+  return {
+    limit: Math.min(resolvedLimit, maxLimit),
+    offset: resolvedOffset,
+  };
+}
+
+function paginationError(message, validRanges) {
+  const err = new Error(`${message}. Valid ranges: ${validRanges.join("; ")}`);
+  err.code = "invalid_pagination";
+  err.details = { message: err.message, validRanges };
+  return err;
+}
+
 /**
  * Parse and validate limit/offset query params.
- * Returns { limit, offset } on success, or sends a 400 and returns null.
+ * Returns { limit, offset } on success, or sends a 400 invalid_pagination and
+ * returns null.
  * @param {object} query - req.query
  * @param {object} res   - express response
  * @param {number} defaultLimit
  * @param {number} maxLimit
  */
 export function parsePagination(query, res, defaultLimit = 50, maxLimit = 100) {
-  if (query.limit !== undefined && isNaN(parseInt(query.limit))) {
-    sendError(res, 400, "invalid_query_parameter", "limit must be a number");
-    return null;
+  try {
+    return validatePagination(query?.limit, query?.offset, { defaultLimit, maxLimit });
+  } catch (err) {
+    if (err && err.code === "invalid_pagination") {
+      sendError(res, 400, "invalid_pagination", err.message, err.details);
+      return null;
+    }
+    throw err;
   }
-  if (query.offset !== undefined && isNaN(parseInt(query.offset))) {
-    sendError(res, 400, "invalid_query_parameter", "offset must be a number");
-    return null;
-  }
-  const limit = Math.min(Math.max(parseInt(query.limit) || defaultLimit, 1), maxLimit);
-  const offset = Math.max(parseInt(query.offset) || 0, 0);
-  return { limit, offset };
 }
 
 /**
@@ -576,11 +662,16 @@ export function parsePagination(query, res, defaultLimit = 50, maxLimit = 100) {
  * Returns { limit, cursor: {timestamp, id} | null } or sends 400 and returns null.
  */
 export function parseCursorPagination(query, res, defaultLimit = 50, maxLimit = 100) {
-  if (query.limit !== undefined && isNaN(parseInt(query.limit))) {
-    sendError(res, 400, "invalid_query_parameter", "limit must be a number");
-    return null;
+  let limit;
+  try {
+    ({ limit } = validatePagination(query?.limit, undefined, { defaultLimit, maxLimit }));
+  } catch (err) {
+    if (err && err.code === "invalid_pagination") {
+      sendError(res, 400, "invalid_pagination", err.message, err.details);
+      return null;
+    }
+    throw err;
   }
-  const limit = Math.min(Math.max(parseInt(query.limit) || defaultLimit, 1), maxLimit);
 
   let cursor = null;
   if (query.cursor) {

@@ -17,6 +17,8 @@ import {
   updateAlertRule,
   deleteAlertRule,
 } from "../database/index.js";
+import { invalidateContractCaches } from "../cache.js";
+import { validatePagination } from "../pagination.js";
 
 export const adminRouter = Router();
 
@@ -191,14 +193,44 @@ const alertRuleSchema = z
     { message: "Invalid action target for the selected type" }
   );
 
-adminRouter.get("/alert-rules", requireAdminBearerOrRole("admin"), async (_req, res, next) => {
+adminRouter.get("/alert-rules", requireAdminBearerOrRole("admin"), async (req, res, next) => {
   try {
-    const rules = await listAlertRules();
-    res.json({ rules });
+    let pagination;
+    try {
+      pagination = validatePagination(req.query.limit, req.query.offset);
+    } catch (err) {
+      return sendError(res, 400, "invalid_pagination", err.message);
+    }
+    const rules = await listAlertRules(pagination);
+    res.json({ rules, pagination });
   } catch (err) {
     next(err);
   }
 });
+
+/**
+ * GET /api/v1/contracts/:id/cache/clear
+ * #1544 Admin-only endpoint that synchronously invalidates all cache entries
+ * associated with the given contract.
+ */
+adminRouter.get(
+  "/contracts/:id/cache/clear",
+  requireAdminBearerOrRole("admin"),
+  async (req, res, next) => {
+    try {
+      const contractId = req.params.id;
+      const cleared = await invalidateContractCaches(contractId);
+      logger.info("Admin: cleared contract cache", {
+        event: "cache_cleared",
+        contractId,
+        cleared,
+      });
+      res.json({ success: true, contractId, cleared });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
 
 adminRouter.post(
   "/alert-rules",

@@ -1,5 +1,7 @@
 import { useState, useEffect } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { api, TransactionRecord } from "../api";
+import { collaboratorKeys } from "../hooks/useCollaborators";
 import { QRCodeSVG } from "qrcode.react";
 import { CopyButton } from "./CopyButton";
 import { Skeleton } from "./Skeleton";
@@ -24,6 +26,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [initHistory, setInitHistory] = useState<TransactionRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [contractVersion, setContractVersion] = useState<string>("loading...");
+  const queryClient = useQueryClient();
+
+  const invalidateCollaborators = () => {
+    if (!contractId) return;
+    queryClient.invalidateQueries({ queryKey: collaboratorKeys.list(contractId) });
+  };
+
+  const handleRefreshCollaborators = async () => {
+    if (!contractId) return;
+    await queryClient.invalidateQueries({
+      queryKey: collaboratorKeys.list(contractId),
+    });
+    await queryClient.refetchQueries({
+      queryKey: collaboratorKeys.list(contractId),
+    });
+  };
 
   useEffect(() => {
     if (contractId) {
@@ -407,6 +425,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <p>Manage payment holds and release workflows</p>
             <PaymentHoldManager contractId={contractId} isAdmin={true} />
           </div>
+        </div>
+        <div className="collaborator-cache-actions">
+          <button
+            className="refresh-mini-btn"
+            onClick={handleRefreshCollaborators}
+            title="Refresh collaborators"
+          >
+            🔄 Refresh Collaborators
+          </button>
         </div>
       </div>
     </div>

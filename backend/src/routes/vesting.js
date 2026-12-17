@@ -15,9 +15,31 @@ import {
   addAuditEntry,
 } from "../database/index.js";
 import { attachRole, requireRole } from "../middleware/rbac.js";
+import { invalidateContractCache } from "../cache.js";
+import { validatePagination } from "../pagination.js";
 import logger from "../logger.js";
 
 const router = express.Router();
+
+/**
+ * #1545: Shared ownership authorization check for vesting schedule mutations.
+ *
+ * Returns true when the caller is allowed to mutate the schedule, otherwise
+ * sends a generic 403 "forbidden" response (without leaking whether the
+ * schedule exists) and returns false.
+ */
+function authorizeScheduleMutation(req, res, schedule) {
+  const caller = req.user?.walletAddress;
+  const isAdmin = req.user?.role === "admin";
+
+  if (isAdmin) return true;
+
+  const owner = schedule?.createdBy;
+  if (caller && owner && caller === owner) return true;
+
+  sendError(res, 403, "forbidden", "You are not authorized to modify this schedule");
+  return false;
+}
 
 /**
  * #983: Time-locked vesting contracts for team incentives
@@ -66,6 +88,9 @@ router.post("/vesting/create", attachRole, requireRole("admin"), (req, res) => {
       createdBy: createdBy || req.user?.walletAddress || "admin",
     });
 
+    // #1544: Invalidate cached contract data synchronously after mutation.
+    invalidateContractCache(contractId);
+
     // Add audit log entry
     addAuditEntry({
       contractId,
@@ -101,11 +126,27 @@ router.post("/vesting/create", attachRole, requireRole("admin"), (req, res) => {
  */
 router.get("/vesting/releasable", attachRole, requireRole("admin"), (req, res) => {
   try {
-    const schedules = getSchedulesWithReleasableTokens();
+    let pagination;
+    try {
+      pagination = validatePagination(req.query.limit, req.query.offset);
+    } catch (err) {
+      return sendError(res, 400, "invalid_pagination", err.message);
+    }
+
+    const allSchedules = getSchedulesWithReleasableTokens();
+    const schedules = allSchedules.slice(
+      pagination.offset,
+      pagination.offset + pagination.limit
+    );
 
     res.json({
       success: true,
       schedules,
+      pagination: {
+        limit: pagination.limit,
+        offset: pagination.offset,
+        total: allSchedules.length,
+      },
     });
   } catch (err) {
     logger.error("Failed to get releasable schedules", { error: err.message });
@@ -123,7 +164,19 @@ router.get("/vesting/beneficiary/:address", attachRole, requireRole("viewer"), (
   try {
     const { address } = req.params;
     if (!validateStellarAddress(address, res)) return;
-    const schedules = getVestingSchedulesByBeneficiary(address);
+
+    let pagination;
+    try {
+      pagination = validatePagination(req.query.limit, req.query.offset);
+    } catch (err) {
+      return sendError(res, 400, "invalid_pagination", err.message);
+    }
+
+    const allSchedules = getVestingSchedulesByBeneficiary(address);
+    const schedules = allSchedules.slice(
+      pagination.offset,
+      pagination.offset + pagination.limit
+    );
 
     // Calculate current vested amounts for each schedule
     const schedulesWithVested = schedules.map((schedule) => {
@@ -137,6 +190,11 @@ router.get("/vesting/beneficiary/:address", attachRole, requireRole("viewer"), (
     res.json({
       success: true,
       schedules: schedulesWithVested,
+      pagination: {
+        limit: pagination.limit,
+        offset: pagination.offset,
+        total: allSchedules.length,
+      },
     });
   } catch (err) {
     logger.error("Failed to get beneficiary schedules", { error: err.message });
@@ -175,7 +233,19 @@ router.get("/vesting/statistics/:beneficiary", attachRole, requireRole("viewer")
 router.get("/vesting/contract/:contractId", attachRole, requireRole("viewer"), (req, res) => {
   try {
     const { contractId } = req.params;
-    const schedules = getVestingSchedulesByContract(contractId);
+
+    let pagination;
+    try {
+      pagination = validatePagination(req.query.limit, req.query.offset);
+    } catch (err) {
+      return sendError(res, 400, "invalid_pagination", err.message);
+    }
+
+    const allSchedules = getVestingSchedulesByContract(contractId);
+    const schedules = allSchedules.slice(
+      pagination.offset,
+      pagination.offset + pagination.limit
+    );
 
     // Calculate current vested amounts for each schedule
     const schedulesWithVested = schedules.map((schedule) => {
@@ -189,6 +259,11 @@ router.get("/vesting/contract/:contractId", attachRole, requireRole("viewer"), (
     res.json({
       success: true,
       schedules: schedulesWithVested,
+      pagination: {
+        limit: pagination.limit,
+        offset: pagination.offset,
+        total: allSchedules.length,
+      },
     });
   } catch (err) {
     logger.error("Failed to get contract schedules", { error: err.message });
@@ -238,8 +313,14 @@ router.post("/vesting/:scheduleId/release", attachRole, requireRole("operator"),
       return sendError(res, 400, "validation_failed", "amount and txHash are required");
     }
 
-    const result = releaseVestedTokens(parseInt(scheduleId), amount, txHash);
+    // #1545: Ownership check must happen before any database mutation.
     const schedule = getVestingSchedule(parseInt(scheduleId));
+    if (!authorizeScheduleMutation(req, res, schedule)) return;
+
+    const result = releaseVestedTokens(parseInt(scheduleId), amount, txHash);
+
+    // #1544: Invalidate cached contract data synchronously after mutation.
+    invalidateContractCache(schedule.contractId);
 
     // Add audit log entry
     addAuditEntry({
@@ -290,21 +371,68 @@ router.get("/vesting/:scheduleId/releases", attachRole, requireRole("viewer"), (
 });
 
 /**
- * DELETE /api/v1/vesting/:scheduleId
- * Cancel a vesting schedule (admin only)
+ * POST /api/v1/vesting/:scheduleId/cancel
+ * Cancel a vesting schedule (owner or admin)
  */
-router.delete("/vesting/:scheduleId", attachRole, requireRole("admin"), (req, res) => {
+router.post("/vesting/:scheduleId/cancel", attachRole, requireRole("operator"), (req, res) => {
   try {
     const { scheduleId } = req.params;
     const { reason } = req.body;
     const cancelledBy = req.user?.walletAddress || "admin";
 
+    // #1545: Ownership check must happen before any database mutation.
     const schedule = getVestingSchedule(parseInt(scheduleId));
-    if (!schedule) {
-      return sendError(res, 404, "not_found", "Vesting schedule not found");
-    }
+    if (!authorizeScheduleMutation(req, res, schedule)) return;
 
-    cancelVestingSchedule(parseInt(scheduleId), cancelledBy, reason || "Cancelled by admin");
+    cancelVestingSchedule(parseInt(scheduleId), cancelledBy, reason || "Cancelled by owner");
+
+    // #1544: Invalidate cached contract data synchronously after mutation.
+    invalidateContractCache(schedule.contractId);
+
+    // Add audit log entry
+    addAuditEntry({
+      contractId: schedule.contractId,
+      action: "vesting_schedule_cancelled",
+      user: cancelledBy,
+      details: {
+        scheduleId: parseInt(scheduleId),
+        reason,
+      },
+      category: "admin_action",
+      severity: "warning",
+    });
+
+    res.json({
+      success: true,
+      message: "Vesting schedule cancelled",
+    });
+  } catch (err) {
+    logger.error("Failed to cancel vesting schedule", { error: err.message });
+    if (err.message.includes("not found") || err.message.includes("already cancelled")) {
+      return sendError(res, 404, "not_found", err.message);
+    }
+    return sendError(res, 500, "server_error", "Failed to cancel vesting schedule");
+  }
+});
+
+/**
+ * DELETE /api/v1/vesting/:scheduleId
+ * Cancel a vesting schedule (owner or admin)
+ */
+router.delete("/vesting/:scheduleId", attachRole, requireRole("operator"), (req, res) => {
+  try {
+    const { scheduleId } = req.params;
+    const { reason } = req.body;
+    const cancelledBy = req.user?.walletAddress || "admin";
+
+    // #1545: Ownership check must happen before any database mutation.
+    const schedule = getVestingSchedule(parseInt(scheduleId));
+    if (!authorizeScheduleMutation(req, res, schedule)) return;
+
+    cancelVestingSchedule(parseInt(scheduleId), cancelledBy, reason || "Cancelled by owner");
+
+    // #1544: Invalidate cached contract data synchronously after mutation.
+    invalidateContractCache(schedule.contractId);
 
     // Add audit log entry
     addAuditEntry({

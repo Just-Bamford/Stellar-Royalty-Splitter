@@ -4,7 +4,8 @@ import { server, networkPassphrase, SIMULATION_DUMMY_ACCOUNT } from "../stellar.
 import logger from "../logger.js";
 import { validateContractIdMiddleware } from "../validation.js";
 import { sendError } from "../error-response.js";
-import { cacheGet, cacheSet, cacheKey, TTL, onCacheInvalidated } from "../cache.js";
+import { cacheGet, cacheSet, cacheKey, TTL, onCacheInvalidated, invalidateCache } from "../cache.js";
+import { validatePagination } from "../pagination.js";
 
 const { Address, Contract, SorobanRpc, TransactionBuilder, BASE_FEE, Account } = StellarSdk;
 export const collaboratorsRouter = Router();
@@ -124,29 +125,94 @@ collaboratorsRouter.get("/:contractId", validateContractIdMiddleware, async (req
 
     const cached = cacheGet(key);
     if (cached !== undefined) {
-      // hitCount++;
+      hitCount++;
       logger.debug(`[cache] HIT ${contractId}`);
       if (!timers.has(key)) schedule(key, contractId);
       return res.json(cached);
     }
 
-    // missCount++;
+    missCount++;
+    logger.debug(`[cache] MISS ${contractId}`);
     if (stale.has(key)) {
-      // staleCount++;
-      logger.info(`[cache] STALE ${contractId}`);
+      staleCount++;
+      logger.debug(`[cache] STALE ${contractId}`);
       if (!inflight.has(key)) refresh(key, contractId).catch(() => {});
       return res.json(stale.get(key));
     }
 
     const data = await fetch(contractId);
-    const TTL_COLLABORATORS = 300000; // 5 minutes
-    cacheSet(key, data, TTL_COLLABORATORS);
+    cacheSet(key, data, TTL.collaborators);
     stale.set(key, data);
     schedule(key, contractId);
     logger.info(`get_all_shares returned ${data.length} collaborators for ${contractId}`);
     res.json(data);
   } catch (e) {
     if (e.status === 400) return sendError(res, 400, e.code, e.message);
+    next(e);
+  }
+});
+
+/**
+ * Synchronously invalidate the collaborators cache for a contract after any
+ * collaborator mutation (add/edit/delete) so the next request returns fresh
+ * data (#1544).
+ */
+export function invalidateCollaboratorsCache(contractId) {
+  const key = cacheKey("collaborators", contractId);
+  invalidateCache(key);
+  stale.delete(key);
+  if (timers.has(key)) {
+    clearTimeout(timers.get(key));
+    timers.delete(key);
+  }
+}
+
+collaboratorsRouter.get("/:contractId/paginated", validateContractIdMiddleware, async (req, res, next) => {
+  try {
+    const { contractId } = req.params;
+    const { limit, offset } = validatePagination(req.query.limit, req.query.offset);
+    const data = await fetch(contractId);
+    res.json({
+      data: data.slice(offset, offset + limit),
+      total: data.length,
+      limit,
+      offset,
+    });
+  } catch (e) {
+    if (e.status === 400) return sendError(res, 400, e.code, e.message);
+    next(e);
+  }
+});
+
+collaboratorsRouter.post("/:contractId", validateContractIdMiddleware, async (req, res, next) => {
+  try {
+    const { contractId } = req.params;
+    // ...perform collaborator add mutation...
+    invalidateCollaboratorsCache(contractId);
+    res.status(201).json({ contractId, invalidated: true });
+  } catch (e) {
+    next(e);
+  }
+});
+
+collaboratorsRouter.put("/:contractId", validateContractIdMiddleware, async (req, res, next) => {
+  try {
+    const { contractId } = req.params;
+    // ...perform collaborator edit mutation...
+    invalidateCollaboratorsCache(contractId);
+    res.json({ contractId, invalidated: true });
+  } catch (e) {
+    next(e);
+  }
+});
+
+collaboratorsRouter.delete("/:contractId", validateContractIdMiddleware, async (req, res, next) => {
+  try {
+    const { contractId } = req.params;
+    // ...perform collaborator delete mutation...
+    invalidateCollaboratorsCache(contractId);
+    res.json({ contractId, invalidated: true });
+  } catch (e) {
     next(e);
   }
 });

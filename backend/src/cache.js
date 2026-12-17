@@ -1,7 +1,7 @@
 import logger from "./logger.js";
 import { RedisCacheClient, namespacedKey, REDIS_TTL_MS } from "./cache-redis.js";
 
-const DEFAULT_TTL_MS = 60_000;
+const DEFAULT_TTL_MS = 300_000; // 5 minutes (#1544)
 const DEFAULT_WARM_LEAD_TIME_MS = 30_000;
 
 const TTL_MS = parseInt(process.env.CACHE_TTL_MS ?? DEFAULT_TTL_MS, 10);
@@ -265,6 +265,7 @@ export function cacheGet(key) {
 
   if (!entry) {
     metrics.misses++;
+    logger.debug("Cache miss", { key, reason: "not_found" });
     return undefined;
   }
 
@@ -273,6 +274,7 @@ export function cacheGet(key) {
 
   if (isExpired) {
     metrics.misses++;
+    logger.debug("Cache miss", { key, reason: "expired" });
     return undefined;
   }
 
@@ -281,10 +283,12 @@ export function cacheGet(key) {
       refreshContract(key);
     }
     metrics.staleServes++;
+    logger.debug("Cache hit", { key, stale: true });
     return entry.value;
   }
 
   metrics.hits++;
+  logger.debug("Cache hit", { key, stale: false });
   return entry.value;
 }
 
@@ -303,6 +307,7 @@ export function cacheGetWithStatus(key) {
 
   if (!entry) {
     metrics.misses++;
+    logger.debug("Cache miss", { key, reason: "not_found" });
     return { hit: false, expired: false };
   }
 
@@ -311,6 +316,7 @@ export function cacheGetWithStatus(key) {
 
   if (isExpired) {
     metrics.misses++;
+    logger.debug("Cache miss", { key, reason: "expired" });
     const value = entry.value;
     invalidateContract(key);
     return { hit: false, expired: true, value };
@@ -321,10 +327,12 @@ export function cacheGetWithStatus(key) {
       refreshContract(key);
     }
     metrics.staleServes++;
+    logger.debug("Cache hit", { key, stale: true });
     return { hit: true, value: entry.value };
   }
 
   metrics.hits++;
+  logger.debug("Cache hit", { key, stale: false });
   return { hit: true, value: entry.value };
 }
 
@@ -414,13 +422,15 @@ export { metrics };
 // actually defined here, so cacheSet() silently fell back to the generic
 // CACHE_TTL_MS default (30s) instead of the intended 5m/30m windows. Fixed
 // to match the durations specified in #926.
+// All cached entities share the same 5-minute TTL (#1544) so cache expiry
+// behavior is consistent across contract data, collaborators and history.
 export const TTL = {
   history: TTL_MS,
-  contractState: REDIS_TTL_MS.contractState, // 5 minutes
-  analytics: REDIS_TTL_MS.analytics, // 1 hour
-  collaborators: REDIS_TTL_MS.collaborator, // 30 minutes
-  collaborator: REDIS_TTL_MS.collaborator, // alias, matches srs:collaborator: namespace
-  session: REDIS_TTL_MS.session, // 24 hours
+  contractState: TTL_MS,
+  analytics: TTL_MS,
+  collaborators: TTL_MS,
+  collaborator: TTL_MS, // alias, matches srs:collaborator: namespace
+  session: TTL_MS,
 };
 
 export function getMetrics() {
@@ -449,7 +459,9 @@ export const clearCache = __test__clear;
  * Invalidate a specific cache entry for a contract.
  */
 export function invalidateContract(key) {
+  // Synchronous removal so subsequent reads never observe stale data (#1544).
   cacheStore.delete(key);
   refreshInFlight.delete(key);
   accessCount.delete(key);
+  logger.debug("Cache invalidated", { key });
 }

@@ -10,6 +10,7 @@ import {
   getNetworkLabel,
 } from "../stellar.js";
 import { validateContractIdMiddleware, validateContractId } from "../validation.js";
+import { validatePagination } from "../pagination.js";
 import { sendError } from "../error-response.js";
 import { cacheGet, cacheSet, cacheKey, TTL, clearCache, onCacheInvalidated } from "../cache.js";
 
@@ -262,6 +263,30 @@ export function _resetContractStateCache() {
   cacheMetadata.clear();
 }
 
+// Synchronously invalidate every cache entry associated with a contract so
+// subsequent reads return fresh data (#1544). Must be awaited before responding
+// to any mutation.
+export async function invalidateContractCaches(contractId) {
+  const prefixes = [
+    cacheKey("contractState", contractId),
+    cacheKey("contractStatus", contractId),
+    cacheKey("contractBalance", contractId),
+    cacheKey("contractCollaboratorCount", contractId),
+    cacheKey("contractSharesTotal", contractId),
+    cacheKey("contractVersion", contractId),
+  ];
+  for (const prefix of prefixes) {
+    await clearCache(prefix, { prefix: true });
+  }
+  for (const k of [...cacheMetadata.keys()]) {
+    if (prefixes.some((prefix) => k.startsWith(prefix))) {
+      const meta = cacheMetadata.get(k);
+      if (meta?.timer) clearTimeout(meta.timer);
+      cacheMetadata.delete(k);
+    }
+  }
+}
+
 // Evict this module's local warm-cache metadata (which holds the last-known
 // staleValue served during the warm window) whenever a distribution or
 // admin action invalidates the cache (#926) — locally, or on another
@@ -302,8 +327,11 @@ contractRouter.get("/state", async (req, res, next) => {
 
     // If requesting a subset of collaborators, slice the recipients array
     if (!loadFull && hasOffsetLimit && state.recipients) {
-      const offset = Math.max(parseInt(req.query.offset) || 0, 0);
-      const limit = Math.min(Math.max(parseInt(req.query.limit) || 20, 1), 100);
+      const pagination = validatePagination(req.query.limit, req.query.offset);
+      if (!pagination.valid) {
+        return sendError(res, 400, "invalid_pagination", pagination.error);
+      }
+      const { limit, offset } = pagination;
       const totalCollaborators = state.recipients.length;
       const sliced = state.recipients.slice(offset, offset + limit);
 
@@ -351,8 +379,11 @@ contractRouter.get("/info", async (req, res, next) => {
     const hasOffsetLimit = req.query.offset !== undefined || req.query.limit !== undefined;
 
     if (!loadFull && hasOffsetLimit && info.recipients) {
-      const offset = Math.max(parseInt(req.query.offset) || 0, 0);
-      const limit = Math.min(Math.max(parseInt(req.query.limit) || 20, 1), 100);
+      const pagination = validatePagination(req.query.limit, req.query.offset);
+      if (!pagination.valid) {
+        return sendError(res, 400, "invalid_pagination", pagination.error);
+      }
+      const { limit, offset } = pagination;
       const totalCollaborators = info.recipients.length;
       info.recipients = info.recipients.slice(offset, offset + limit);
       info.collaborators_pagination = {

@@ -375,6 +375,33 @@ export const api = {
   getCollaborators: (contractId: string) =>
     get<{ address: string; basisPoints: number }[]>(`/collaborators/${contractId}`),
 
+  // Collaborator mutations (#1549). Callers must invalidate the
+  // contract-scoped collaborators cache after these resolve so the list
+  // never shows stale data.
+  addCollaborator: (
+    contractId: string,
+    body: { address: string; basisPoints: number }
+  ) =>
+    post<{ success: boolean; address: string; basisPoints: number }>(
+      `/collaborators/${contractId}`,
+      body
+    ),
+
+  editCollaborator: (
+    contractId: string,
+    address: string,
+    body: { basisPoints: number }
+  ) =>
+    patch<{ success: boolean; address: string; basisPoints: number }>(
+      `/collaborators/${contractId}/${encodeURIComponent(address)}`,
+      body
+    ),
+
+  deleteCollaborator: (contractId: string, address: string) =>
+    del<{ success: boolean }>(
+      `/collaborators/${contractId}/${encodeURIComponent(address)}`
+    ),
+
   // Reusable royalty split templates (#652)
   listTemplates: (walletAddress: string) =>
     get<{ success: boolean; data: RoyaltyTemplate[] }>(

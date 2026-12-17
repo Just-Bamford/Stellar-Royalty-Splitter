@@ -48,7 +48,10 @@ await jest.unstable_mockModule("../src/database/index.js", () => ({
 await jest.unstable_mockModule("../src/middleware/rbac.js", () => ({
   attachRole: (req, _res, next) => {
     req.role = req.headers["x-role"] ?? "viewer";
-    req.user = req.role !== "viewer" ? { walletAddress: "GADMIN" } : null;
+    req.user =
+      req.role !== "viewer"
+        ? { walletAddress: req.headers["x-wallet"] ?? "GADMIN" }
+        : null;
     next();
   },
   requireRole: (minRole) => {
@@ -258,5 +261,100 @@ describe("GET /api/v1/vesting/statistics/:beneficiary", () => {
 
     expect(res.status).toBe(400);
     expect(mockGetVestingStatistics).not.toHaveBeenCalled();
+  });
+});
+
+// ─── POST /vesting/:scheduleId/cancel — ownership checks (#1545) ──────────────
+
+describe("POST /api/v1/vesting/:scheduleId/cancel — ownership", () => {
+  const OWNER = "GOWNER1234567890ABCDEF1234567890ABCDEF1234567890ABCDEF1234";
+  const OTHER_USER = "GOTHER1234567890ABCDEF1234567890ABCDEF1234567890ABCDEF1234";
+
+  const OWNED_SCHEDULE = {
+    ...SCHEDULE,
+    beneficiary: OWNER,
+    creator: OWNER,
+    owner: OWNER,
+  };
+
+  test("returns 403 forbidden when a non-owner, non-admin tries to cancel", async () => {
+    mockGetVestingSchedule.mockReturnValue(OWNED_SCHEDULE);
+
+    const res = await request(app)
+      .post("/api/v1/vesting/42/cancel")
+      .set("x-role", "operator")
+      .set("x-wallet", OTHER_USER)
+      .send({});
+
+    expect(res.status).toBe(403);
+    expect(res.body.error).toBe("forbidden");
+    expect(mockCancelVestingSchedule).not.toHaveBeenCalled();
+  });
+
+  test("does not leak schedule existence to unauthorized callers", async () => {
+    mockGetVestingSchedule.mockReturnValue(OWNED_SCHEDULE);
+
+    const existingRes = await request(app)
+      .post("/api/v1/vesting/42/cancel")
+      .set("x-role", "operator")
+      .set("x-wallet", OTHER_USER)
+      .send({});
+
+    mockGetVestingSchedule.mockReturnValue(null);
+
+    const missingRes = await request(app)
+      .post("/api/v1/vesting/9999/cancel")
+      .set("x-role", "operator")
+      .set("x-wallet", OTHER_USER)
+      .send({});
+
+    expect(existingRes.status).toBe(403);
+    expect(missingRes.status).toBe(403);
+    expect(existingRes.body).toEqual(missingRes.body);
+    expect(mockCancelVestingSchedule).not.toHaveBeenCalled();
+  });
+
+  test("allows the owner to cancel their own schedule", async () => {
+    mockGetVestingSchedule.mockReturnValue(OWNED_SCHEDULE);
+    mockCancelVestingSchedule.mockReturnValue({ ...OWNED_SCHEDULE, status: "cancelled" });
+
+    const res = await request(app)
+      .post("/api/v1/vesting/42/cancel")
+      .set("x-role", "operator")
+      .set("x-wallet", OWNER)
+      .send({});
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(mockCancelVestingSchedule).toHaveBeenCalledWith(42);
+  });
+
+  test("allows an admin to cancel any schedule", async () => {
+    mockGetVestingSchedule.mockReturnValue(OWNED_SCHEDULE);
+    mockCancelVestingSchedule.mockReturnValue({ ...OWNED_SCHEDULE, status: "cancelled" });
+
+    const res = await request(app)
+      .post("/api/v1/vesting/42/cancel")
+      .set("x-role", "admin")
+      .set("x-wallet", "GADMIN")
+      .send({});
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(mockCancelVestingSchedule).toHaveBeenCalledWith(42);
+  });
+
+  test("checks ownership before performing any database mutation", async () => {
+    mockGetVestingSchedule.mockReturnValue(OWNED_SCHEDULE);
+
+    const res = await request(app)
+      .post("/api/v1/vesting/42/cancel")
+      .set("x-role", "operator")
+      .set("x-wallet", OTHER_USER)
+      .send({});
+
+    expect(res.status).toBe(403);
+    expect(mockCancelVestingSchedule).not.toHaveBeenCalled();
+    expect(mockAddAuditEntry).not.toHaveBeenCalled();
   });
 });

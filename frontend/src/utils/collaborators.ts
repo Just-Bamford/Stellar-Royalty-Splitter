@@ -49,3 +49,56 @@ export function findCollaborator<T extends CollaboratorLike>(
   }
   return collaborators.find((c) => c.address === address);
 }
+
+/**
+ * Collaborator list cache configuration (#1549).
+ *
+ * The collaborator list is cached for five minutes. The cache is scoped by
+ * contract ID so that mutations on one contract never invalidate (or read
+ * stale data from) another contract's list.
+ */
+export const COLLABORATORS_CACHE_TTL_MS = 5 * 60 * 1000;
+
+export const COLLABORATORS_QUERY_KEY = 'collaborators' as const;
+
+/**
+ * Builds the React Query key for a contract's collaborator list. Scoping the
+ * key by contract ID keeps the cache per-contract rather than global.
+ */
+export function collaboratorsQueryKey(contractId: string): readonly [typeof COLLABORATORS_QUERY_KEY, string] {
+  return [COLLABORATORS_QUERY_KEY, contractId] as const;
+}
+
+/** Minimal structural type for the React Query client we depend on. */
+export interface QueryClientLike {
+  invalidateQueries(options: { queryKey: readonly unknown[] }): unknown;
+  removeQueries?(options: { queryKey: readonly unknown[] }): unknown;
+}
+
+/**
+ * Invalidates the cached collaborator list for `contractId` so the next query
+ * refetches fresh data. Call this after any successful collaborator mutation
+ * (add / edit / delete).
+ */
+export function invalidateCollaboratorsCache(
+  queryClient: QueryClientLike,
+  contractId: string,
+): void {
+  queryClient.invalidateQueries({ queryKey: collaboratorsQueryKey(contractId) });
+}
+
+/**
+ * Clears (removes) the cached collaborator list for `contractId`. Used by the
+ * manual refresh path so the next query always refetches fresh data.
+ */
+export function clearCollaboratorsCache(
+  queryClient: QueryClientLike,
+  contractId: string,
+): void {
+  const key = collaboratorsQueryKey(contractId);
+  if (typeof queryClient.removeQueries === 'function') {
+    queryClient.removeQueries({ queryKey: key });
+  } else {
+    queryClient.invalidateQueries({ queryKey: key });
+  }
+}

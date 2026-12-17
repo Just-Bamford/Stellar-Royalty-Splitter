@@ -36,14 +36,48 @@ import { addAuditLog } from "../database/index.js";
 import { computeNextRunAt } from "../services/distribution-scheduler.js";
 import { executeBatch } from "../services/batch-processor.js";
 import { sendError } from "../error-response.js";
+import { invalidateContractCache } from "../cache.js";
 
 export const schedulesRouter = Router();
 export const batchRouter = Router();
 
-// ── Helper ─────────────────────────────────────────────────────────────────────
+// ── Helpers ────────────────────────────────────────────────────────────────────
 
 function scheduleNotFound(res, id) {
   return sendError(res, 404, "schedule_not_found", `Schedule ${id} not found`);
+}
+
+function forbidden(res) {
+  return sendError(res, 403, "forbidden", "You are not authorized to modify this schedule");
+}
+
+function isAdmin(req) {
+  return Boolean(req.user && req.user.role === "admin");
+}
+
+function getCallerWallet(req) {
+  return (
+    (req.user && req.user.walletAddress) ||
+    req.body?.walletAddress ||
+    req.query?.walletAddress ||
+    null
+  );
+}
+
+/**
+ * Verify the caller owns the schedule or is an admin.
+ * Returns true when authorized, otherwise sends a 403 and returns false.
+ * The 403 is returned regardless of whether the schedule exists so that
+ * schedule existence is never leaked to unauthorized callers.
+ */
+function authorizeScheduleMutation(req, res, schedule) {
+  if (isAdmin(req)) return true;
+  const caller = getCallerWallet(req);
+  if (!caller || !schedule || caller !== schedule.walletAddress) {
+    forbidden(res);
+    return false;
+  }
+  return true;
 }
 
 // ── GET /api/v1/schedules?contractId=… ────────────────────────────────────────
@@ -101,6 +135,8 @@ schedulesRouter.post("/", validate(createScheduleSchema), (req, res) => {
     nextRunAt,
   });
 
+  invalidateContractCache(contractId);
+
   addAuditLog(contractId, "schedule_created", walletAddress, {
     scheduleId,
     frequency,
@@ -134,12 +170,8 @@ schedulesRouter.patch("/:id", validate(updateScheduleSchema), (req, res) => {
   }
 
   const existing = getScheduleById(id);
+  if (!authorizeScheduleMutation(req, res, existing)) return;
   if (!existing) return scheduleNotFound(res, id);
-
-  const { walletAddress } = req.body;
-  if (walletAddress && walletAddress !== existing.walletAddress) {
-    return sendError(res, 403, "forbidden", "You do not own this schedule");
-  }
 
   const updates = {};
   const {
@@ -182,6 +214,7 @@ schedulesRouter.patch("/:id", validate(updateScheduleSchema), (req, res) => {
   }
 
   updateSchedule(id, updates);
+  invalidateContractCache(existing.contractId);
 
   addAuditLog(existing.contractId, "schedule_updated", existing.walletAddress, {
     scheduleId: id,
@@ -201,17 +234,11 @@ schedulesRouter.delete("/:id", (req, res) => {
   }
 
   const existing = getScheduleById(id);
+  if (!authorizeScheduleMutation(req, res, existing)) return;
   if (!existing) return scheduleNotFound(res, id);
 
-  const walletAddress = req.body.walletAddress || req.query.walletAddress;
-  if (!walletAddress) {
-    return sendError(res, 400, "missing_parameter", "walletAddress is required");
-  }
-  if (walletAddress !== existing.walletAddress) {
-    return sendError(res, 403, "forbidden", "You do not own this schedule");
-  }
-
   deleteSchedule(id);
+  invalidateContractCache(existing.contractId);
 
   addAuditLog(existing.contractId, "schedule_deleted", existing.walletAddress, {
     scheduleId: id,
@@ -280,6 +307,7 @@ batchRouter.post(
       // Audit each unique contractId in the batch
       const contractIds = [...new Set(items.map((i) => i.contractId))];
       for (const contractId of contractIds) {
+        invalidateContractCache(contractId);
         addAuditLog(contractId, "ad_hoc_batch_executed", "api", {
           batchId: result.batchId,
           totalItems: result.totalItems,
