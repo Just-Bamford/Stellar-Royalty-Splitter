@@ -456,6 +456,44 @@ export function validateContractId(contractId, res) {
 }
 
 /**
+ * Validate a Stellar token contract ID (C...) for batch estimation.
+ * Returns true if valid, otherwise sends a 400 "invalid_token" and returns false.
+ */
+export function validateTokenId(token, res) {
+  if (typeof token !== "string" || !/^C[A-Z2-7]{55}$/.test(token)) {
+    sendError(res, 400, "invalid_token", "Invalid token ID format");
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Validate a batch size for batch estimation.
+ * Must be a positive integer within the allowed batch operation range.
+ * Returns true if valid, otherwise sends a 400 "invalid_batch_size" and returns false.
+ */
+export function validateBatchSize(batchSize, res) {
+  const parsed = typeof batchSize === "string" && batchSize.trim() !== ""
+    ? Number(batchSize)
+    : batchSize;
+  if (
+    typeof parsed !== "number" ||
+    !Number.isInteger(parsed) ||
+    parsed < 1 ||
+    parsed > MAX_BATCH_OPERATIONS
+  ) {
+    sendError(
+      res,
+      400,
+      "invalid_batch_size",
+      `batchSize must be an integer between 1 and ${MAX_BATCH_OPERATIONS}`
+    );
+    return false;
+  }
+  return true;
+}
+
+/**
  * Validate a Stellar public key (G...) address.
  * Returns true if valid, otherwise sends a 400 and returns false.
  */

@@ -29,6 +29,7 @@ import ResaleHistory from "./components/ResaleHistory";
 import { Skeleton } from "./components/Skeleton";
 import { CopyButton } from "./components/CopyButton";
 import { api, SESSION_EXPIRED_EVENT } from "./api";
+import { invalidateRoyaltyStats } from "./lib/royaltyStatsCache";
 import { OnboardingWalkthrough } from "./components/OnboardingWalkthrough";
 import { HealthDashboard } from "./components/HealthDashboard";
 import { DisputeDashboard } from "./components/DisputeDashboard";
@@ -257,7 +258,42 @@ export default function App() {
       localStorage.setItem("lastContractId", value);
     }
   }
-  
+
+  // #1548 — Royalty statistics are cached with a 2-minute TTL. Any mutation
+  // that changes balances (distribution, secondary distribution, claims) must
+  // invalidate the cache for the active contract so the next stats query
+  // refetches fresh data instead of serving stale numbers.
+  function invalidateStatsForActiveContract() {
+    if (contractId) {
+      invalidateRoyaltyStats(contractId);
+    }
+  }
+
+  // #1548 — Manual refresh control: clear the cache for the active contract
+  // before refetching so the user always sees fresh statistics.
+  async function handleRefreshRoyaltyStats() {
+    if (!contractId) return;
+    invalidateRoyaltyStats(contractId);
+    try {
+      await api.getRoyaltyStats(contractId);
+    } catch (err) {
+      // Cache is already cleared; surface the failure without blocking the UI.
+      console.error("Failed to refresh royalty stats:", err);
+    }
+  }
+
+  // #1548 — Distribution success handler: invalidate the stats cache for the
+  // active contract so the next stats query refetches fresh data.
+  function handleDistributionSuccess() {
+    invalidateStatsForActiveContract();
+  }
+
+  // #1548 — Distribution error handler: also clear the cache so a retry
+  // starts from fresh data rather than a potentially stale snapshot.
+  function handleDistributionError() {
+    invalidateStatsForActiveContract();
+  }
+
 <MarketplaceIntegration />
   function closeHelp() {
     localStorage.setItem("srs_help_seen", "1");
@@ -459,7 +495,8 @@ export default function App() {
               <DistributeForm
                 contractId={contractId}
                 walletAddress={walletAddress}
-                onSuccess={() => {}}
+                onSuccess={handleDistributionSuccess}
+                onError={handleDistributionError}
               />
               <BatchClaiming
                 contractId={contractId}
@@ -627,7 +664,7 @@ export default function App() {
                   <DistributeSecondaryRoyalties
                     contractId={contractId}
                     walletAddress={walletAddress}
-                    onSuccess={() => {}}
+                    onSuccess={handleDistributionSuccess}
                   />
                 </div>
                 <div className="secondary-grid-col">
@@ -851,6 +888,14 @@ export default function App() {
                       </button>
                     </>
                   )}
+                  <button
+                    className="quick-action-btn"
+                    onClick={handleRefreshRoyaltyStats}
+                    disabled={!contractId}
+                    title="Clear cached royalty statistics and refetch fresh data"
+                  >
+                    Refresh Stats
+                  </button>
                 </div>
               </div>
             )}

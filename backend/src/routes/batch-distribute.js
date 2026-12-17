@@ -222,22 +222,87 @@ batchDistributeRouter.post(
  * wallet to sign. The actual prepared XDR remains the authoritative quote.
  */
 batchDistributeRouter.post("/tokens/estimate", (req, res) => {
-  const { tokenCount, resourceMaxBatchSize } = req.body ?? {};
-  if (!Number.isSafeInteger(tokenCount) || tokenCount < 0) {
-    return sendError(res, 400, "invalid_request", "tokenCount must be a non-negative integer");
+  const { contractId, token, tokenId, tokenCount, batchSize, resourceMaxBatchSize } =
+    req.body ?? {};
+
+  // Validate contractId when supplied.
+  if (contractId !== undefined && !validateContractId(contractId, res)) {
+    return;
   }
+
+  // Validate token identifier when supplied.
+  const tokenValue = token ?? tokenId;
+  if (tokenValue !== undefined) {
+    if (typeof tokenValue !== "string" || tokenValue.trim().length === 0) {
+      return sendError(res, 400, "invalid_token", "token must be a non-empty string");
+    }
+  }
+
+  // Validate batchSize when supplied.
+  if (batchSize !== undefined) {
+    if (
+      !Number.isSafeInteger(batchSize) ||
+      batchSize <= 0 ||
+      batchSize > MAX_BATCH_OPERATIONS
+    ) {
+      return sendError(
+        res,
+        400,
+        "invalid_batch_size",
+        `batchSize must be a positive integer no greater than ${MAX_BATCH_OPERATIONS}`
+      );
+    }
+  }
+
+  const requestedCount = tokenCount ?? batchSize;
+  if (!Number.isSafeInteger(requestedCount) || requestedCount < 0) {
+    return sendError(
+      res,
+      400,
+      "invalid_request",
+      "tokenCount must be a non-negative integer"
+    );
+  }
+
   try {
     const optimalBatchSize = determineOptimalBatchSize(
-      tokenCount,
+      requestedCount,
       { maxBatchSize: MAX_BATCH_OPERATIONS },
-      resourceMaxBatchSize,
+      resourceMaxBatchSize
     );
+    const estimate = estimateBatchClaimCosts(optimalBatchSize, {
+      maxBatchSize: MAX_BATCH_OPERATIONS,
+    });
+
+    if (!estimate || typeof estimate !== "object") {
+      return sendError(
+        res,
+        500,
+        "estimation_failed",
+        "Unable to calculate batch estimation. Please verify token balance and batch size."
+      );
+    }
+
     return res.json({
-      ...estimateBatchClaimCosts(optimalBatchSize, { maxBatchSize: MAX_BATCH_OPERATIONS }),
+      ...estimate,
       optimalBatchSize,
-      remaining: tokenCount - optimalBatchSize,
+      remaining: requestedCount - optimalBatchSize,
     });
   } catch (error) {
-    return sendError(res, 400, "invalid_request", error.message);
+    logger.error("batch estimation failed", {
+      message: error?.message,
+      contractId,
+      token: tokenValue,
+      batchSize,
+      tokenCount: requestedCount,
+    });
+
+    const rawMessage = typeof error?.message === "string" ? error.message : "";
+    const isBalanceError = /insufficient|balance/i.test(rawMessage);
+    const message = isBalanceError
+      ? "Insufficient token balance for batch size"
+      : "Unable to calculate batch estimation. Please verify token balance and batch size.";
+
+    return sendError(res, 500, "estimation_failed", message);
   }
 });

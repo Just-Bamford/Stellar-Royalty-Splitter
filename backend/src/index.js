@@ -94,6 +94,7 @@ import {
   startRetentionScheduler,
   closeAuditTrail,
 } from "./services/audit-trail.js";
+import { startNotificationRetentionScheduler } from "./jobs/notification-retention-job.js";
 import { setSecondaryRoyaltyPoolSource } from "./metrics.js";
 import { httpMetricsMiddleware } from "./middleware/http-metrics.js";
 import { responseTimeMiddleware } from "./middleware/response-time.js";
@@ -719,6 +720,9 @@ async function startServer() {
   // verification is disabled or never started.
   const auditTrailRetentionScheduler = startRetentionScheduler();
 
+  // #1550: prune notification history older than the configured retention window.
+  const notificationRetentionScheduler = startNotificationRetentionScheduler();
+
   // Start capacity planning monitor (#traffic-shaping).
   capacityPlanner.start();
 
@@ -787,6 +791,9 @@ async function startServer() {
       }
       if (auditTrailRetentionScheduler) {
         auditTrailRetentionScheduler.stop();
+      }
+      if (notificationRetentionScheduler) {
+        notificationRetentionScheduler.stop();
       }
       closeAuditTrail();
       if (l1WarmingInterval) {

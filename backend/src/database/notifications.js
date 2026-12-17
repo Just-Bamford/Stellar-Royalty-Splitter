@@ -59,26 +59,95 @@ export function createNotification(notification) {
   return { id: result.lastInsertRowid, ...notification, read: 0, archived: 0 };
 }
 
-export function getNotifications(walletAddress, limit = 50, offset = 0) {
-  return db
-    .prepare(
-      `SELECT * FROM notifications
-       WHERE walletAddress = ? AND archived = 0
-       ORDER BY created_at DESC
-       LIMIT ? OFFSET ?`
-    )
-    .all(walletAddress, limit, offset);
+// History cap rationale (#1550): the frontend previously capped notification
+// history at 200 entries, which only covers ~7 days for high-volume users
+// (~30 notifications/day) and silently drops older critical notifications.
+// Rather than relying on a fixed client-side cap, the backend now supports
+// pagination (limit/offset), date-range filtering (since/until), full-history
+// export, and a server-side retention policy (default 30 days). Callers should
+// page through results instead of assuming a small fixed window.
+export const DEFAULT_NOTIFICATION_RETENTION_DAYS = 30;
+
+function buildDateRangeClause(since, until, params) {
+  let clause = "";
+  if (since) {
+    clause += " AND created_at >= ?";
+    params.push(since);
+  }
+  if (until) {
+    clause += " AND created_at <= ?";
+    params.push(until);
+  }
+  return clause;
 }
 
-export function getArchivedNotifications(walletAddress, limit = 50, offset = 0) {
+export function getNotifications(walletAddress, limit = 50, offset = 0, { since, until } = {}) {
+  const params = [walletAddress];
+  const dateClause = buildDateRangeClause(since, until, params);
+  params.push(limit, offset);
   return db
     .prepare(
       `SELECT * FROM notifications
-       WHERE walletAddress = ? AND archived = 1
+       WHERE walletAddress = ? AND archived = 0${dateClause}
        ORDER BY created_at DESC
        LIMIT ? OFFSET ?`
     )
-    .all(walletAddress, limit, offset);
+    .all(...params);
+}
+
+export function getArchivedNotifications(
+  walletAddress,
+  limit = 50,
+  offset = 0,
+  { since, until } = {}
+) {
+  const params = [walletAddress];
+  const dateClause = buildDateRangeClause(since, until, params);
+  params.push(limit, offset);
+  return db
+    .prepare(
+      `SELECT * FROM notifications
+       WHERE walletAddress = ? AND archived = 1${dateClause}
+       ORDER BY created_at DESC
+       LIMIT ? OFFSET ?`
+    )
+    .all(...params);
+}
+
+export function countNotifications(walletAddress, { since, until, archived = false } = {}) {
+  const params = [walletAddress];
+  const dateClause = buildDateRangeClause(since, until, params);
+  const result = db
+    .prepare(
+      `SELECT COUNT(*) as count FROM notifications
+       WHERE walletAddress = ? AND archived = ?${dateClause}`
+    )
+    .get(...params.slice(0, 1), archived ? 1 : 0, ...params.slice(1));
+  return result?.count ?? 0;
+}
+
+export function getAllNotificationsForExport(walletAddress, { since, until } = {}) {
+  const params = [walletAddress];
+  const dateClause = buildDateRangeClause(since, until, params);
+  return db
+    .prepare(
+      `SELECT * FROM notifications
+       WHERE walletAddress = ?${dateClause}
+       ORDER BY created_at DESC`
+    )
+    .all(...params);
+}
+
+export function deleteExpiredNotifications(retentionDays = DEFAULT_NOTIFICATION_RETENTION_DAYS) {
+  const days = Number.isFinite(Number(retentionDays))
+    ? Math.max(0, Number(retentionDays))
+    : DEFAULT_NOTIFICATION_RETENTION_DAYS;
+  const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+  const result = db
+    .prepare("DELETE FROM notifications WHERE created_at < ?")
+    .run(cutoff);
+  countWrite();
+  return result.changes ?? 0;
 }
 
 export function getUnreadNotificationCount(walletAddress) {

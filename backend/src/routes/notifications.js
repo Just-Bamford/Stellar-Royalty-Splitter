@@ -18,6 +18,10 @@ import {
   createSystemNotification,
   shouldSendNotification,
   NOTIFICATION_TYPES,
+  getNotificationsWithFilters,
+  countNotificationsWithFilters,
+  getNotificationsForExport,
+  deleteNotificationsOlderThan,
 } from "../database/notifications.js";
 import { sendNotification } from "../websocket.js";
 import { sendEventSms } from "../services/sms-notifications.js";
@@ -32,15 +36,166 @@ const SMS_EVENT_PARAM_KEYS = {
   payment_failed: ["contractId", "reason"],
 };
 
+const DEFAULT_PAGE_LIMIT = 50;
+const MAX_PAGE_LIMIT = 100;
+const EXPORT_FORMATS = ["csv", "json"];
+const DEFAULT_RETENTION_DAYS = 30;
+
+function parsePagination(query) {
+  const rawLimit = query.limit;
+  const rawOffset = query.offset;
+
+  let limit = DEFAULT_PAGE_LIMIT;
+  if (rawLimit !== undefined && rawLimit !== "") {
+    if (!/^\d+$/.test(String(rawLimit))) {
+      return { error: "limit must be a positive integer" };
+    }
+    limit = parseInt(String(rawLimit), 10);
+    if (limit < 1 || limit > MAX_PAGE_LIMIT) {
+      return { error: `limit must be between 1 and ${MAX_PAGE_LIMIT}` };
+    }
+  }
+
+  let offset = 0;
+  if (rawOffset !== undefined && rawOffset !== "") {
+    if (!/^\d+$/.test(String(rawOffset))) {
+      return { error: "offset must be a non-negative integer" };
+    }
+    offset = parseInt(String(rawOffset), 10);
+  }
+
+  return { limit, offset };
+}
+
+function parseDateParam(value, name) {
+  if (value === undefined || value === "") return { value: null };
+  const str = String(value);
+  const date = new Date(str);
+  if (Number.isNaN(date.getTime())) {
+    return { error: `${name} must be a valid ISO date` };
+  }
+  return { value: date.toISOString() };
+}
+
+function parseDateRange(query) {
+  const since = parseDateParam(query.since, "since");
+  if (since.error) return { error: since.error };
+  const until = parseDateParam(query.until, "until");
+  if (until.error) return { error: until.error };
+  if (since.value && until.value && new Date(since.value) > new Date(until.value)) {
+    return { error: "since must be before or equal to until" };
+  }
+  return { since: since.value, until: until.value };
+}
+
+function csvEscape(value) {
+  if (value === null || value === undefined) return "";
+  const str = typeof value === "object" ? JSON.stringify(value) : String(value);
+  if (/[",\n\r]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+function notificationsToCsv(notifications) {
+  const columns = [
+    "id",
+    "wallet_address",
+    "type",
+    "title",
+    "message",
+    "data",
+    "channel",
+    "read",
+    "archived",
+    "created_at",
+  ];
+  const lines = [columns.join(",")];
+  for (const n of notifications) {
+    lines.push(
+      columns
+        .map((col) => {
+          if (col === "read") return csvEscape(n.is_read ?? n.read);
+          if (col === "archived") return csvEscape(n.is_archived ?? n.archived);
+          return csvEscape(n[col]);
+        })
+        .join(",")
+    );
+  }
+  return lines.join("\n");
+}
+
 notificationsRouter.get("/:walletAddress", (req, res) => {
   try {
-    const limit = parseInt(req.query.limit ?? "50");
-    const offset = parseInt(req.query.offset ?? "0");
-    const notifications = getNotifications(req.params.walletAddress, limit, offset);
-    const unreadCount = getUnreadNotificationCount(req.params.walletAddress);
-    res.json({ success: true, data: notifications, unreadCount });
+    const pagination = parsePagination(req.query);
+    if (pagination.error) {
+      return sendError(res, 400, "invalid_pagination", pagination.error);
+    }
+    const range = parseDateRange(req.query);
+    if (range.error) {
+      return sendError(res, 400, "invalid_date_range", range.error);
+    }
+
+    const { limit, offset } = pagination;
+    const { since, until } = range;
+    const walletAddress = req.params.walletAddress;
+
+    const notifications = getNotificationsWithFilters(walletAddress, {
+      limit,
+      offset,
+      since,
+      until,
+    });
+    const total = countNotificationsWithFilters(walletAddress, { since, until });
+    const unreadCount = getUnreadNotificationCount(walletAddress);
+
+    res.json({
+      success: true,
+      data: notifications,
+      unreadCount,
+      pagination: { total, limit, offset },
+    });
   } catch (err) {
     sendError(res, 500, "notifications_fetch_error", err.message);
+  }
+});
+
+notificationsRouter.get("/:walletAddress/export", (req, res) => {
+  try {
+    const format = String(req.query.format ?? "json").toLowerCase();
+    if (!EXPORT_FORMATS.includes(format)) {
+      return sendError(
+        res,
+        400,
+        "invalid_format",
+        `Invalid export format. Valid formats: ${EXPORT_FORMATS.join(", ")}`
+      );
+    }
+    const range = parseDateRange(req.query);
+    if (range.error) {
+      return sendError(res, 400, "invalid_date_range", range.error);
+    }
+
+    const walletAddress = req.params.walletAddress;
+    const notifications = getNotificationsForExport(walletAddress, {
+      since: range.since,
+      until: range.until,
+    });
+
+    const filename = `notifications-${walletAddress}-${new Date()
+      .toISOString()
+      .slice(0, 10)}.${format}`;
+    res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+
+    if (format === "csv") {
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      return res.send(notificationsToCsv(notifications));
+    }
+
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    return res.send(JSON.stringify({ success: true, data: notifications }, null, 2));
+  } catch (err) {
+    sendError(res, 500, "notifications_export_error", err.message);
   }
 });
 
@@ -219,6 +374,31 @@ notificationsRouter.get("/preferences/:walletAddress", (req, res) => {
     sendError(res, 500, "prefs_fetch_error", err.message);
   }
 });
+
+export function runNotificationRetention(days = DEFAULT_RETENTION_DAYS) {
+  const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+  return deleteNotificationsOlderThan(cutoff);
+}
+
+export function startNotificationRetentionScheduler() {
+  const rawDays = process.env.NOTIFICATION_RETENTION_DAYS;
+  const parsed = rawDays !== undefined ? parseInt(rawDays, 10) : DEFAULT_RETENTION_DAYS;
+  const days = Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_RETENTION_DAYS;
+  const intervalMs = 24 * 60 * 60 * 1000;
+
+  const run = () => {
+    try {
+      runNotificationRetention(days);
+    } catch (err) {
+      console.error("Notification retention job failed:", err.message);
+    }
+  };
+
+  run();
+  const timer = setInterval(run, intervalMs);
+  if (typeof timer.unref === "function") timer.unref();
+  return timer;
+}
 
 notificationsRouter.post("/preferences", (req, res) => {
   try {

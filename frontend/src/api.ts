@@ -288,6 +288,31 @@ export interface SLAStats {
   maxLatencyMs: number | null;
 }
 
+// #1548: royalty stats cache, scoped per contract ID with a 2-minute TTL.
+const ROYALTY_STATS_TTL_MS = 2 * 60 * 1000;
+const royaltyStatsCache = new Map<string, { data: RoyaltyStats; expiresAt: number }>();
+
+export function invalidateRoyaltyStats(contractId?: string): void {
+  if (contractId === undefined) {
+    royaltyStatsCache.clear();
+    return;
+  }
+  royaltyStatsCache.delete(contractId);
+}
+
+async function fetchRoyaltyStats(contractId: string): Promise<RoyaltyStats> {
+  const cached = royaltyStatsCache.get(contractId);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.data;
+  }
+  const data = await get<RoyaltyStats>(`/secondary-royalty/stats/${contractId}`);
+  royaltyStatsCache.set(contractId, {
+    data,
+    expiresAt: Date.now() + ROYALTY_STATS_TTL_MS,
+  });
+  return data;
+}
+
 export const api = {
   // Generic HTTP methods
   get,
@@ -317,31 +342,48 @@ export const api = {
     shares: number[];
   }) => post<{ xdr: string; transactionId: number }>("/initialize/reveal", body),
 
-  distribute: (body: {
+  distribute: async (body: {
     contractId: string;
     walletAddress: string;
     tokenId: string;
     amount?: string | number;
-  }) => post<{ xdr: string; transactionId: number }>("/distribute", body),
+  }) => {
+    try {
+      const result = await post<{ xdr: string; transactionId: number }>("/distribute", body);
+      invalidateRoyaltyStats(body.contractId);
+      return result;
+    } catch (err) {
+      invalidateRoyaltyStats(body.contractId);
+      throw err;
+    }
+  },
 
-  buildBatchDistribution: (body: {
+  buildBatchDistribution: async (body: {
     contractId: string;
     walletAddress: string;
     tokens: string[];
     idempotencyKey?: string;
-  }) =>
-    post<{
-      xdr: string;
-      transactionId: number;
-      tokensIncluded: number;
-      estimate: {
-        individualCost: string;
-        batchCost: string;
-        savings: string;
-        savingsPercent: number;
-        source: string;
-      };
-    }>("/batch-distribute/tokens", body),
+  }) => {
+    try {
+      const result = await post<{
+        xdr: string;
+        transactionId: number;
+        tokensIncluded: number;
+        estimate: {
+          individualCost: string;
+          batchCost: string;
+          savings: string;
+          savingsPercent: number;
+          source: string;
+        };
+      }>("/batch-distribute/tokens", body);
+      invalidateRoyaltyStats(body.contractId);
+      return result;
+    } catch (err) {
+      invalidateRoyaltyStats(body.contractId);
+      throw err;
+    }
+  },
 
   estimateBatchDistribution: (tokenCount: number, resourceMaxBatchSize?: number) =>
     post<{
@@ -490,20 +532,28 @@ export const api = {
       keypair
     ),
 
-  distributeSecondaryRoyalties: (
+  distributeSecondaryRoyalties: async (
     body: {
       contractId: string;
       walletAddress: string;
       tokenId: string;
     },
     keypair?: Keypair
-  ) =>
-    signedPost<{
-      xdr: string;
-      transactionId: number;
-      numberOfSales: number;
-      totalRoyalties: string;
-    }>("/secondary-royalty/distribute", body, keypair),
+  ) => {
+    try {
+      const result = await signedPost<{
+        xdr: string;
+        transactionId: number;
+        numberOfSales: number;
+        totalRoyalties: string;
+      }>("/secondary-royalty/distribute", body, keypair);
+      invalidateRoyaltyStats(body.contractId);
+      return result;
+    } catch (err) {
+      invalidateRoyaltyStats(body.contractId);
+      throw err;
+    }
+  },
   getSecondarySales: (contractId: string, limit = 50, offset = 0, nftId?: string) =>
     get<{ sales: SecondarySale[]; total: number }>(
       `/secondary-royalty/sales/${contractId}?limit=${limit}&offset=${offset}${nftId ? `&nftId=${nftId}` : ""}`
@@ -528,8 +578,7 @@ export const api = {
   getSecondaryRoyaltyPool: (contractId: string) =>
     get<{ poolBalance: string }>(`/secondary-royalty/pool/${contractId}`),
 
-  getRoyaltyStats: (contractId: string) =>
-    get<RoyaltyStats>(`/secondary-royalty/stats/${contractId}`),
+  getRoyaltyStats: (contractId: string) => fetchRoyaltyStats(contractId),
 
   // NEW: Fetch contract status
   getContractStatus: (contractId: string) =>

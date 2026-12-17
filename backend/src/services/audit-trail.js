@@ -14,7 +14,10 @@
  *   - startRetentionScheduler(): runs enforceRetention() on its own interval,
  *     independently of verification, so expired entries are always pruned.
  *   - enforceRetention(): purges entries older than the retention period
- *     (7 years by default), oldest first, behind an anchor.
+ *     (7 years by default), oldest first, behind an anchor. Expired entries are
+ *     copied to a separate archive table before deletion so compliance records
+ *     are never lost, and the purge runs in bounded batches so large tables
+ *     (millions of rows) complete within the scheduler timeout.
  *   - buildComplianceExport(): SOX / FINRA / GDPR report bundles in JSON or CSV,
  *     each carrying the chain verification result and a digest of its own body.
  *
@@ -23,6 +26,7 @@
  *   AUDIT_TRAIL_HMAC_KEY              Enables HMAC-SHA256 chaining (recommended in production)
  *   AUDIT_TRAIL_RETENTION_DAYS        Default 2557 (7 years)
  *   AUDIT_TRAIL_RETENTION_INTERVAL_MS Default 86400000 (daily)
+ *   AUDIT_TRAIL_RETENTION_BATCH_SIZE  Default 5000 (rows archived+deleted per batch)
  *   AUDIT_TRAIL_VERIFY_INTERVAL_MS    Default 3600000 (hourly)
  *   AUDIT_TRAIL_ALERT_WEBHOOK_URL     Optional: POSTed to on integrity failure
  *   AUDIT_TRAIL_ENABLED               Set to "false" to disable entirely
@@ -63,6 +67,7 @@ export const COMPLIANCE_STANDARDS = {
 };
 
 const DEFAULT_RETENTION_INTERVAL_MS = 86_400_000;
+const DEFAULT_RETENTION_BATCH_SIZE = 5_000;
 
 let store = null;
 let verifierTimer = null;
@@ -72,9 +77,18 @@ function isEnabled() {
   return process.env.AUDIT_TRAIL_ENABLED !== "false";
 }
 
-function retentionDaysFromEnv() {
+/**
+ * Configured retention period in days.
+ * Reads AUDIT_TRAIL_RETENTION_DAYS, falling back to the 7-year default (2557).
+ */
+export function getRetentionDays() {
   const parsed = parseInt(process.env.AUDIT_TRAIL_RETENTION_DAYS ?? "", 10);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_RETENTION_DAYS;
+}
+
+function retentionBatchSizeFromEnv() {
+  const parsed = parseInt(process.env.AUDIT_TRAIL_RETENTION_BATCH_SIZE ?? "", 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_RETENTION_BATCH_SIZE;
 }
 
 /** Lazily open the store so importing this module never touches disk. */
@@ -83,7 +97,7 @@ export function getAuditTrailStore() {
     store = new ImmutableAuditStore({
       path: process.env.AUDIT_TRAIL_DB_PATH ?? path.join(__dirname, "..", "..", "audit-trail.db"),
       hmacKey: process.env.AUDIT_TRAIL_HMAC_KEY || null,
-      retentionDays: retentionDaysFromEnv(),
+      retentionDays: getRetentionDays(),
     });
     if (!process.env.AUDIT_TRAIL_HMAC_KEY && process.env.NODE_ENV === "production") {
       logger.warn(
@@ -179,10 +193,32 @@ export async function verifyAuditTrail() {
   return result;
 }
 
-export function enforceRetention() {
-  const purged = getAuditTrailStore().purgeExpired();
+/**
+ * Enforce the retention policy.
+ *
+ * Entries whose timestamp (recordedAt / createdAt) is older than the configured
+ * retention period are archived to the store's archive table and then deleted.
+ * The store performs the archive-then-delete in bounded batches so a table with
+ * millions of rows is pruned without a long-running transaction.
+ *
+ * @param {object} [options]
+ * @param {number} [options.retentionDays] override the configured retention period
+ * @param {number} [options.batchSize]     rows archived+deleted per batch
+ * @returns {number} number of entries purged
+ */
+export function enforceRetention({ retentionDays, batchSize } = {}) {
+  const trail = getAuditTrailStore();
+  const days = retentionDays ?? getRetentionDays();
+  const size = batchSize ?? retentionBatchSizeFromEnv();
+
+  const purged = trail.purgeExpired({ retentionDays: days, batchSize: size });
   if (purged > 0) {
-    logger.info("Audit trail retention enforced", { event: "audit_trail_retention_purge", purged });
+    logger.info("Audit trail retention enforced", {
+      event: "audit_trail_retention_purge",
+      purged,
+      retentionDays: days,
+      archived: true,
+    });
   }
   return purged;
 }

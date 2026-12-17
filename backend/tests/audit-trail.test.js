@@ -24,6 +24,7 @@ import {
   setAuditTrailStore,
   verifyAuditTrail,
   enforceRetention,
+  startRetentionScheduler,
 } from "../src/services/audit-trail.js";
 import { auditTrailRouter } from "../src/routes/audit-trail.js";
 import { prometheusMetrics, resetMetrics } from "../src/metrics.js";
@@ -262,6 +263,7 @@ describe("audit-trail service", () => {
     setAuditTrailStore(null);
     store.close();
     delete process.env.AUDIT_TRAIL_ALERT_WEBHOOK_URL;
+    delete process.env.AUDIT_TRAIL_RETENTION_DAYS;
   });
 
   test("recordAuditEvent appends to the trail", () => {
@@ -310,6 +312,100 @@ describe("audit-trail service", () => {
     appendSample(store, 2);
     expect(enforceRetention()).toBe(0);
     expect(store.count()).toBe(2);
+  });
+
+  test("enforceRetention deletes entries older than the configured retention period", () => {
+    const db = new Database(":memory:");
+    const oldStore = new ImmutableAuditStore({ db, now: () => new Date(Date.now() - 8 * YEAR_MS) });
+    appendSample(oldStore, 3);
+    const current = new ImmutableAuditStore({ db });
+    appendSample(current, 2);
+    setAuditTrailStore(current);
+
+    expect(enforceRetention()).toBe(3);
+    expect(current.count()).toBe(2);
+    current.close();
+  });
+
+  test("enforceRetention respects AUDIT_TRAIL_RETENTION_DAYS", () => {
+    const db = new Database(":memory:");
+    const oldStore = new ImmutableAuditStore({ db, now: () => new Date(Date.now() - 8 * YEAR_MS) });
+    appendSample(oldStore, 2);
+    const current = new ImmutableAuditStore({ db });
+    appendSample(current, 2);
+    setAuditTrailStore(current);
+
+    // A very long retention window keeps everything.
+    process.env.AUDIT_TRAIL_RETENTION_DAYS = "36500";
+    expect(enforceRetention()).toBe(0);
+    expect(current.count()).toBe(4);
+
+    // The default window (7 years) expires the old entries.
+    delete process.env.AUDIT_TRAIL_RETENTION_DAYS;
+    expect(enforceRetention()).toBe(2);
+    expect(current.count()).toBe(2);
+    current.close();
+  });
+
+  test("enforceRetention archives deleted entries for compliance", () => {
+    const db = new Database(":memory:");
+    const oldStore = new ImmutableAuditStore({ db, now: () => new Date(Date.now() - 8 * YEAR_MS) });
+    appendSample(oldStore, 2);
+    const current = new ImmutableAuditStore({ db });
+    appendSample(current, 1);
+    setAuditTrailStore(current);
+
+    expect(enforceRetention()).toBe(2);
+
+    const archived = db.prepare("SELECT * FROM audit_trail_archive ORDER BY seq").all();
+    expect(archived).toHaveLength(2);
+    expect(archived.map((row) => row.seq)).toEqual([1, 2]);
+    current.close();
+  });
+
+  test("enforceRetention handles a large batch within the timeout", () => {
+    const db = new Database(":memory:");
+    const oldStore = new ImmutableAuditStore({ db, now: () => new Date(Date.now() - 8 * YEAR_MS) });
+    const insert = db.prepare(
+      `INSERT INTO audit_trail (seq, event_id, recorded_at, event_type, actor, contract_id, payload, prev_hash, hash, hash_alg, retention_until)
+       VALUES (?, ?, ?, 'distribution_initiated', 'GACTOR', 'CCONTRACT', '{}', ?, ?, 'sha256', ?)`,
+    );
+    const recordedAt = new Date(Date.now() - 8 * YEAR_MS).toISOString();
+    const retentionUntil = new Date(Date.now() - 1 * YEAR_MS).toISOString();
+    db.transaction(() => {
+      for (let i = 1; i <= 5000; i++) {
+        insert.run(i, `evt-${i}`, recordedAt, GENESIS_HASH, `hash-${i}`, retentionUntil);
+      }
+    })();
+    const current = new ImmutableAuditStore({ db });
+    setAuditTrailStore(current);
+
+    const started = Date.now();
+    const deleted = enforceRetention();
+    const elapsed = Date.now() - started;
+
+    expect(deleted).toBe(5000);
+    expect(current.count()).toBe(0);
+    expect(elapsed).toBeLessThan(30_000);
+    current.close();
+  });
+
+  test("startRetentionScheduler invokes enforceRetention on its interval", () => {
+    const db = new Database(":memory:");
+    const oldStore = new ImmutableAuditStore({ db, now: () => new Date(Date.now() - 8 * YEAR_MS) });
+    appendSample(oldStore, 2);
+    const current = new ImmutableAuditStore({ db });
+    setAuditTrailStore(current);
+
+    const stop = startRetentionScheduler({ intervalMs: 10 });
+    return new Promise((resolve) => {
+      setTimeout(() => {
+        stop();
+        expect(current.count()).toBe(0);
+        current.close();
+        resolve();
+      }, 50);
+    });
   });
 });
 
