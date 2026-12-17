@@ -555,6 +555,133 @@ describe("CollaboratorTable", () => {
       expect(screen.getByText(/No collaborators match/i)).toBeTruthy();
     });
   });
+
+  /* ── Payment status filter UX when analytics unavailable (#1526) ──── */
+  it("disables payment status filter and shows tooltip when analytics is loading", async () => {
+    // Analytics never resolves — simulates loading state
+    mockGetAnalytics.mockReturnValue(new Promise(() => {}));
+    mockGetCollaborators.mockResolvedValue(mockCollaborators);
+    render(<CollaboratorTable contractId={MOCK_CONTRACT} refreshKey={0} />);
+
+    await waitFor(() => {
+      const countText = screen.getByText(/Showing/i).textContent || "";
+      expect(countText).toContain("5");
+    });
+
+    const statusSelect = screen.getByTestId("payment-status-filter");
+    expect(statusSelect).toBeDisabled();
+    expect(statusSelect).toHaveAttribute("aria-disabled", "true");
+    expect(statusSelect).toHaveAttribute(
+      "title",
+      "Payment status filter unavailable (analytics data loading)",
+    );
+  });
+
+  it("disables payment status filter and shows error tooltip when analytics fails", async () => {
+    mockGetAnalytics.mockRejectedValue(new Error("analytics down"));
+    mockGetCollaborators.mockResolvedValue(mockCollaborators);
+    render(<CollaboratorTable contractId={MOCK_CONTRACT} refreshKey={0} />);
+
+    await waitFor(() => {
+      const countText = screen.getByText(/Showing/i).textContent || "";
+      expect(countText).toContain("5");
+    });
+
+    // Allow React Query error state to settle
+    await waitFor(() => {
+      const statusSelect = screen.getByTestId("payment-status-filter");
+      expect(statusSelect).toBeDisabled();
+    });
+
+    const statusSelect = screen.getByTestId("payment-status-filter");
+    expect(statusSelect).toHaveAttribute("aria-disabled", "true");
+    expect(statusSelect).toHaveAttribute(
+      "title",
+      "Payment status filter unavailable (analytics data failed to load)",
+    );
+  });
+
+  it("re-enables payment status filter once analytics loads successfully", async () => {
+    // Start with analytics loading, then resolve
+    let resolveAnalytics!: (value: unknown) => void;
+    mockGetAnalytics.mockReturnValue(
+      new Promise((resolve) => {
+        resolveAnalytics = resolve;
+      }),
+    );
+    mockGetCollaborators.mockResolvedValue(mockCollaborators);
+    render(<CollaboratorTable contractId={MOCK_CONTRACT} refreshKey={0} />);
+
+    await waitFor(() => {
+      const countText = screen.getByText(/Showing/i).textContent || "";
+      expect(countText).toContain("5");
+    });
+
+    // Filter is disabled while analytics loads
+    expect(screen.getByTestId("payment-status-filter")).toBeDisabled();
+
+    // Resolve analytics
+    resolveAnalytics({
+      success: true,
+      data: {
+        collaboratorStats: mockCollaborators.map((c) => ({
+          address: c.address,
+          payoutCount: 1,
+        })),
+      },
+    });
+
+    // Filter should become enabled and have no tooltip
+    await waitFor(() => {
+      const statusSelect = screen.getByTestId("payment-status-filter");
+      expect(statusSelect).not.toBeDisabled();
+      expect(statusSelect).not.toHaveAttribute("aria-disabled");
+      expect(statusSelect).not.toHaveAttribute("title");
+    });
+  });
+
+  it("filter works for all three values once analytics is available", async () => {
+    mockGetAnalytics.mockResolvedValue({
+      success: true,
+      data: {
+        collaboratorStats: [
+          { address: mockCollaborators[0].address, payoutCount: 3 },
+          { address: mockCollaborators[1].address, payoutCount: 1 },
+          // remaining three have payoutCount 0 (unpaid)
+        ],
+      },
+    });
+    mockGetCollaborators.mockResolvedValue(mockCollaborators);
+    render(<CollaboratorTable contractId={MOCK_CONTRACT} refreshKey={0} />);
+
+    await waitFor(() => {
+      const countText = screen.getByText(/Showing/i).textContent || "";
+      expect(countText).toContain("5");
+    });
+
+    const statusSelect = screen.getByTestId("payment-status-filter");
+
+    // "Paid" — only the two with payoutCount > 0
+    fireEvent.change(statusSelect, { target: { value: "paid" } });
+    await waitFor(() => {
+      const countText = screen.getByText(/Showing/i).textContent || "";
+      expect(countText).toContain("2");
+    });
+
+    // "Unpaid" — the remaining three
+    fireEvent.change(statusSelect, { target: { value: "unpaid" } });
+    await waitFor(() => {
+      const countText = screen.getByText(/Showing/i).textContent || "";
+      expect(countText).toContain("3");
+    });
+
+    // "All statuses" — back to 5
+    fireEvent.change(statusSelect, { target: { value: "all" } });
+    await waitFor(() => {
+      const countText = screen.getByText(/Showing/i).textContent || "";
+      expect(countText).toContain("5");
+    });
+  });
 });
 
 /* ── Allocation chart integration (#719) ──────────────────────────────── */
