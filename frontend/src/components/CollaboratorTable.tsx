@@ -1,8 +1,10 @@
 import { useEffect, useState, useRef, useCallback, useMemo } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "../api";
 import { useCollaborators } from "../hooks/queries/useCollaborators";
 import { useAnalytics } from "../hooks/queries/useAnalytics";
+import { queryKeys } from "../hooks/queries/keys";
 import { TableSkeleton } from "./Skeleton";
 import CollaboratorAllocationChart from "./CollaboratorAllocationChart";
 import {
@@ -120,14 +122,48 @@ export default function CollaboratorTable({ contractId, refreshKey }: Props) {
   // ── tier data ──────────────────────────────────────────────────────────────────
   const [tierData, setTierData] = useState<Map<string, string> | null>(null);
 
+  // ── duplicate contract feedback (local, dismissible, rate-limited) ─────────────
+  const [lastAddError, setLastAddError] = useState<string | null>(null);
+  const lastAddErrorAtRef = useRef<number>(0);
+  const DUPLICATE_ERROR_MESSAGE = "This contract has already been added";
+  const DUPLICATE_ERROR_COOLDOWN_MS = 2000;
+
+  const reportDuplicateContract = useCallback(
+    (existingContractId: string) => {
+      if (existingContractId !== contractId) return;
+      const now = Date.now();
+      if (now - lastAddErrorAtRef.current < DUPLICATE_ERROR_COOLDOWN_MS) return;
+      lastAddErrorAtRef.current = now;
+      setLastAddError(DUPLICATE_ERROR_MESSAGE);
+    },
+    [contractId]
+  );
+
+  const dismissAddError = useCallback(() => {
+    setLastAddError(null);
+  }, []);
+
+  // Clear duplicate feedback on unmount so it never leaks across remounts
+  useEffect(() => {
+    return () => {
+      setLastAddError(null);
+    };
+  }, []);
+
   // ── React Query hooks ──────────────────────────────────────────────────────────
+  const queryClient = useQueryClient();
   const {
     data: collaborators = [],
     isLoading: loading,
+    isFetching: collaboratorsFetching,
     isError: isCollabError,
     error: collabError,
     refetch: refetchCollaborators,
-  } = useCollaborators(contractId);
+  } = useCollaborators(contractId, {
+    shareRange: filters.shareRange,
+    paymentStatus: filters.paymentStatus,
+    search,
+  });
   const {
     data: analyticsRes,
     isLoading: analyticsLoading,
@@ -138,6 +174,59 @@ export default function CollaboratorTable({ contractId, refreshKey }: Props) {
   const error = isCollabError
     ? (collabError instanceof Error ? collabError.message : "Failed to load collaborators")
     : "";
+
+  // ── Mutations: invalidate collaborator + analytics caches on success ───────────
+  const invalidateCollaboratorCaches = useCallback(() => {
+    queryClient.invalidateQueries({ queryKey: queryKeys.collaborators(contractId) });
+    queryClient.invalidateQueries({ queryKey: queryKeys.analytics(contractId) });
+  }, [queryClient, contractId]);
+
+  const addCollaboratorMutation = useMutation({
+    mutationFn: (payload: { address: string; basisPoints: number }) =>
+      api.addCollaborator(contractId, payload.address, payload.basisPoints),
+    onSuccess: invalidateCollaboratorCaches,
+  });
+
+  const updateCollaboratorMutation = useMutation({
+    mutationFn: (payload: { address: string; basisPoints: number }) =>
+      api.updateCollaborator(contractId, payload.address, payload.basisPoints),
+    onSuccess: invalidateCollaboratorCaches,
+  });
+
+  const removeCollaboratorMutation = useMutation({
+    mutationFn: (address: string) => api.removeCollaborator(contractId, address),
+    onSuccess: invalidateCollaboratorCaches,
+  });
+
+  const mutationError =
+    addCollaboratorMutation.error ??
+    updateCollaboratorMutation.error ??
+    removeCollaboratorMutation.error;
+  const mutationErrorMessage = mutationError
+    ? mutationError instanceof Error
+      ? mutationError.message
+      : "Failed to update collaborators"
+    : "";
+======>>> REPLACE
+<<<<<<< SEARCH
+  // Refetch when refreshKey changes
+  useEffect(() => {
+    if (!contractId) return;
+    refetchCollaborators();
+    refetchAnalytics();
+  }, [contractId, refreshKey, refetchCollaborators, refetchAnalytics]);
+=======
+  // Refetch when refreshKey or active filters change
+  useEffect(() => {
+    if (!contractId) return;
+    refetchCollaborators();
+  }, [contractId, refreshKey, filters.shareRange, filters.paymentStatus, search, refetchCollaborators]);
+
+  // Refetch analytics when contract or refreshKey changes
+  useEffect(() => {
+    if (!contractId) return;
+    refetchAnalytics();
+  }, [contractId, refreshKey, refetchAnalytics]);
 
   // Refetch when refreshKey changes
   useEffect(() => {
@@ -336,6 +425,24 @@ export default function CollaboratorTable({ contractId, refreshKey }: Props) {
         </button>
       </div>
     );
+  if (mutationErrorMessage)
+    return (
+      <div className="card status error" role="alert" data-testid="collaborators-mutation-error">
+        <p>{mutationErrorMessage}</p>
+        <button
+          type="button"
+          className="retry-btn"
+          onClick={() => {
+            addCollaboratorMutation.reset();
+            updateCollaboratorMutation.reset();
+            removeCollaboratorMutation.reset();
+            refetchCollaborators();
+          }}
+        >
+          Retry
+        </button>
+      </div>
+    );
   if (!collaborators.length)
     return (
       <div className="card">
@@ -375,6 +482,28 @@ export default function CollaboratorTable({ contractId, refreshKey }: Props) {
   return (
     <div className="card collab-table-card">
       <span className="badge">Collaborators</span>
+      {lastAddError && (
+        <div
+          className="collab-add-error"
+          role="alert"
+          data-testid="duplicate-contract-error"
+        >
+          <span>{lastAddError}</span>
+          <button
+            type="button"
+            className="collab-add-error-dismiss"
+            onClick={dismissAddError}
+            aria-label="Dismiss error"
+          >
+            Ô£ò
+          </button>
+        </div>
+      )}
+      {collaboratorsFetching && !loading && (
+        <span className="sr-only" role="status" aria-live="polite">
+          Refreshing collaboratorsÔÇª
+        </span>
+      )}
       <CollaboratorAllocationChart collaborators={collaborators} />
 
       {/* ÔöÇÔöÇ Search bar ÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇ */}

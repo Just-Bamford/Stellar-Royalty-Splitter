@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { api, TransactionRecord } from "../api";
 import "./TransactionHistory.css";
 import { formatDateTime, formatNumber } from "../utils/format";
@@ -39,6 +39,9 @@ const CATEGORY_OPTIONS: { value: "" | "primary" | "secondary" | "batch"; label: 
   { value: "batch", label: "Batch" },
 ];
 
+// Debounce delay (ms) applied to filter inputs before they trigger a query.
+const FILTER_DEBOUNCE_MS = 400;
+
 export const TransactionHistory: React.FC<TransactionHistoryProps> = ({
   contractId,
   selectedTxHash: propSelectedTxHash,
@@ -77,23 +80,40 @@ export const TransactionHistory: React.FC<TransactionHistoryProps> = ({
   const [sortField, setSortField] = useState<SortField>("timestamp");
   const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
 
+  // Debounced copies of the filter inputs. These are the ONLY values that
+  // drive the query hook, so rapid keystrokes collapse into a single request.
+  const [debouncedFilters, setDebouncedFilters] = useState<HistoryFilters>(DEFAULT_FILTERS);
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState("");
+  const [debouncedTokenFilter, setDebouncedTokenFilter] = useState("");
+
+  // Timer refs for debouncing; cleared on unmount to avoid setState-after-unmount.
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mountedRef = useRef(true);
+
+  // Monotonic request sequence so out-of-order responses can be ignored
+  // (last request wins). Also used to detect stale query results.
+  const requestSeqRef = useRef(0);
+  const [activeRequestSeq, setActiveRequestSeq] = useState(0);
+
   const LIMIT = 10;
 
   const activeTxHash = propSelectedTxHash !== undefined ? propSelectedTxHash : localSelectedTxHash;
 
-  // Build API filter object from current filter state
+  // Build API filter object from the DEBOUNCED filter state only.
   const apiFilters = (() => {
     const f: Parameters<typeof api.getTransactionHistory>[3] = {};
-    if (filters.type) f.type = filters.type as "distribute" | "initialize";
-    if (filters.recipient) f.recipient = filters.recipient;
-    if (filters.startDate) f.startDate = filters.startDate;
-    if (filters.endDate) f.endDate = filters.endDate;
-    if (searchQuery) f.search = searchQuery;
-    if (tokenFilter) f.token = tokenFilter;
+    if (debouncedFilters.type) f.type = debouncedFilters.type as "distribute" | "initialize";
+    if (debouncedFilters.recipient) f.recipient = debouncedFilters.recipient;
+    if (debouncedFilters.startDate) f.startDate = debouncedFilters.startDate;
+    if (debouncedFilters.endDate) f.endDate = debouncedFilters.endDate;
+    if (debouncedSearchQuery) f.search = debouncedSearchQuery;
+    if (debouncedTokenFilter) f.token = debouncedTokenFilter;
     return f;
   })();
 
-  // React Query hook — automatically cached and deduplicated (#832)
+  // React Query hook — automatically cached and deduplicated (#832).
+  // Driven exclusively by debounced values so no re-subscription/refetch storm
+  // occurs while the user is typing.
   const {
     data: historyData,
     isLoading: loading,
@@ -117,6 +137,53 @@ export const TransactionHistory: React.FC<TransactionHistoryProps> = ({
     tokenFilter !== "" ||
     categoryFilter !== "";
 
+  // Debounce all filter inputs. Any change to the raw inputs resets the timer,
+  // so only the final value after FILTER_DEBOUNCE_MS is committed.
+  useEffect(() => {
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+    }
+    debounceTimerRef.current = setTimeout(() => {
+      if (!mountedRef.current) return;
+      setDebouncedFilters(pendingFilters);
+      setDebouncedSearchQuery(searchQuery);
+      setDebouncedTokenFilter(tokenFilter);
+      // Bump the request sequence so any in-flight response from an older
+      // filter set is treated as stale (last request wins).
+      requestSeqRef.current += 1;
+      setActiveRequestSeq(requestSeqRef.current);
+      // Reset pagination when the effective filter set changes.
+      setOffset(0);
+    }, FILTER_DEBOUNCE_MS);
+
+    return () => {
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+    };
+  }, [pendingFilters, searchQuery, tokenFilter]);
+
+  // Track mount state and clear any pending timer on unmount.
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  // Guard against stale responses: if the active request sequence has moved
+  // on, ignore the result of an older query. (React Query already dedupes by
+  // key, but this protects against out-of-order resolution across keys.)
+  const isStaleResponse = useCallback(
+    (seq: number) => seq !== activeRequestSeq,
+    [activeRequestSeq],
+  );
+
   function handleSelectTxHash(hash: string | null) {
     if (onSelectTxHash) {
       onSelectTxHash(hash);
@@ -139,6 +206,7 @@ export const TransactionHistory: React.FC<TransactionHistoryProps> = ({
         status: "confirmed",
         transactionId: tx.id,
       });
+      if (!mountedRef.current) return;
       setRefreshMessage({
         txHash: tx.txHash,
         text: result.message ?? "Status updated.",
@@ -146,6 +214,7 @@ export const TransactionHistory: React.FC<TransactionHistoryProps> = ({
       // Refetch through the active query hook so the visible table updates immediately.
       void refetch();
     } catch (err) {
+      if (!mountedRef.current) return;
       // A failed refresh (including a Horizon polling timeout) means the
       // transaction's true status still isn't known — not that anything is
       // newly broken. Surface it as "still pending", not as an error.
@@ -154,23 +223,44 @@ export const TransactionHistory: React.FC<TransactionHistoryProps> = ({
         text: "Still pending — Horizon hasn't confirmed this yet. Try again shortly.",
       });
     } finally {
-      setRefreshingTxHash(null);
+      if (mountedRef.current) {
+        setRefreshingTxHash(null);
+      }
     }
   };
 
   function applyFilters() {
+    // Commit immediately (bypass debounce) when the user explicitly clicks Apply.
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
     setFilters(pendingFilters);
+    setDebouncedFilters(pendingFilters);
+    setDebouncedSearchQuery(searchQuery);
+    setDebouncedTokenFilter(tokenFilter);
+    requestSeqRef.current += 1;
+    setActiveRequestSeq(requestSeqRef.current);
     setOffset(0);
   }
 
   function resetFilters() {
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
     setPendingFilters(DEFAULT_FILTERS);
     setFilters(DEFAULT_FILTERS);
+    setDebouncedFilters(DEFAULT_FILTERS);
     setSearchQuery("");
+    setDebouncedSearchQuery("");
     setTokenFilter("");
+    setDebouncedTokenFilter("");
     setCategoryFilter("");
     setSortField("timestamp");
     setSortDirection("desc");
+    requestSeqRef.current += 1;
+    setActiveRequestSeq(requestSeqRef.current);
     setOffset(0);
   }
 
@@ -261,7 +351,9 @@ export const TransactionHistory: React.FC<TransactionHistoryProps> = ({
     } catch (err) {
       alert(err instanceof Error ? err.message : "Export failed");
     } finally {
-      setExporting(false);
+      if (mountedRef.current) {
+        setExporting(false);
+      }
     }
   };
 

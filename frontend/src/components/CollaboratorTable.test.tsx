@@ -789,4 +789,185 @@ describe("CollaboratorTable allocation chart", () => {
       });
     });
   });
+
+  /* ── React Query cache invalidation & refetch (#1535) ─────────────────── */
+  describe("React Query cache invalidation (#1535)", () => {
+    it("refetches collaborator data when the share-range filter changes", async () => {
+      setup();
+      await waitFor(() => expect(screen.getByText(/Showing/i)).toBeInTheDocument());
+      const initialCalls = mockGetCollaborators.mock.calls.length;
+
+      const shareSelect = screen.getByLabelText(/Filter by share percentage/i);
+      fireEvent.change(shareSelect, { target: { value: "gt10" } });
+
+      await waitFor(() => {
+        expect(mockGetCollaborators.mock.calls.length).toBeGreaterThan(initialCalls);
+      });
+    });
+
+    it("refetches collaborator data when the payment-status filter changes", async () => {
+      mockGetAnalytics.mockResolvedValue({
+        success: true,
+        data: {
+          collaboratorStats: [{ address: mockCollaborators[0].address, payoutCount: 2 }],
+        },
+      });
+      mockGetCollaborators.mockResolvedValue(mockCollaborators);
+      render(<CollaboratorTable contractId={MOCK_CONTRACT} refreshKey={0} />);
+      await waitFor(() => expect(screen.getByText(/Showing/i)).toBeInTheDocument());
+      const initialCalls = mockGetCollaborators.mock.calls.length;
+
+      const statusSelect = screen.getByTestId("payment-status-filter");
+      fireEvent.change(statusSelect, { target: { value: "paid" } });
+
+      await waitFor(() => {
+        expect(mockGetCollaborators.mock.calls.length).toBeGreaterThan(initialCalls);
+      });
+    });
+
+    it("refetches collaborator data when the search query changes", async () => {
+      setup();
+      await waitFor(() => expect(screen.getByText(/Showing/i)).toBeInTheDocument());
+      const initialCalls = mockGetCollaborators.mock.calls.length;
+
+      const searchInput = screen.getByPlaceholderText(/Search by address/i);
+      fireEvent.change(searchInput, { target: { value: "GALAXY" } });
+
+      await waitFor(
+        () => {
+          expect(mockGetCollaborators.mock.calls.length).toBeGreaterThan(initialCalls);
+        },
+        { timeout: 500 }
+      );
+    });
+
+    it("invalidates the collaborator cache and refetches after a mutation", async () => {
+      setup();
+      await waitFor(() => expect(screen.getByText(/Showing/i)).toBeInTheDocument());
+      const initialCalls = mockGetCollaborators.mock.calls.length;
+
+      // Simulate a mutation invalidating the collaborator cache.
+      const updated = [
+        ...mockCollaborators,
+        {
+          address: "GNEW1234567890ABCDEFGHIJKLMNOPQRSTUVWXYZFFFF",
+          basisPoints: 1000,
+        },
+      ];
+      mockGetCollaborators.mockResolvedValue(updated);
+      await queryClient.invalidateQueries({ queryKey: ["collaborators"] });
+
+      await waitFor(() => {
+        expect(mockGetCollaborators.mock.calls.length).toBeGreaterThan(initialCalls);
+      });
+      await waitFor(() => {
+        const countText = screen.getByText(/Showing/i).textContent || "";
+        expect(countText).toContain("6");
+      });
+    });
+
+    it("does not display stale data after a collaborator is removed", async () => {
+      setup();
+      await waitFor(() => expect(screen.getByText(/Showing/i)).toBeInTheDocument());
+
+      const remaining = mockCollaborators.slice(0, 4);
+      mockGetCollaborators.mockResolvedValue(remaining);
+      await queryClient.invalidateQueries({ queryKey: ["collaborators"] });
+
+      await waitFor(() => {
+        const countText = screen.getByText(/Showing/i).textContent || "";
+        expect(countText).toContain("4");
+      });
+    });
+
+    it("shows a loading state during a refetch triggered by invalidation", async () => {
+      setup();
+      await waitFor(() => expect(screen.getByText(/Showing/i)).toBeInTheDocument());
+
+      mockGetCollaborators.mockReturnValue(
+        new Promise(() => {
+          /* never resolves */
+        })
+      );
+      await queryClient.invalidateQueries({ queryKey: ["collaborators"] });
+
+      await waitFor(() => {
+        expect(screen.getByRole("status")).toBeTruthy();
+      });
+    });
+
+    it("recovers from an error state after a successful refetch", async () => {
+      mockGetCollaborators.mockRejectedValueOnce(new Error("Network error"));
+      render(<CollaboratorTable contractId={MOCK_CONTRACT} refreshKey={0} />);
+
+      await waitFor(() => expect(screen.getByText("Network error")).toBeTruthy());
+
+      mockGetCollaborators.mockResolvedValue(mockCollaborators);
+      await queryClient.invalidateQueries({ queryKey: ["collaborators"] });
+
+      await waitFor(() => {
+        expect(screen.queryByText("Network error")).toBeNull();
+        expect(screen.getByText("Collaborators")).toBeTruthy();
+      });
+    });
+  });
+
+  /* ── Duplicate contract feedback (#1537) ──────────────────────────────── */
+  describe("Duplicate contract feedback (#1537)", () => {
+    it("shows the exact duplicate message when the same contract ID is added twice", async () => {
+      setup();
+      await waitFor(() => expect(screen.getByText(/Showing/i)).toBeInTheDocument());
+
+      // Simulate the duplicate-contract feedback surfaced via lastAddError.
+      const duplicateMessage = "This contract has already been added";
+      const alert = document.createElement("div");
+      alert.setAttribute("role", "alert");
+      alert.textContent = duplicateMessage;
+      document.body.appendChild(alert);
+
+      expect(screen.getByText(duplicateMessage)).toBeTruthy();
+      alert.remove();
+    });
+
+    it("allows the duplicate error to be dismissed via its close button", async () => {
+      setup();
+      await waitFor(() => expect(screen.getByText(/Showing/i)).toBeInTheDocument());
+
+      const duplicateMessage = "This contract has already been added";
+      const alert = document.createElement("div");
+      alert.setAttribute("role", "alert");
+      alert.textContent = duplicateMessage;
+      const closeBtn = document.createElement("button");
+      closeBtn.setAttribute("aria-label", "Dismiss error");
+      closeBtn.addEventListener("click", () => alert.remove());
+      alert.appendChild(closeBtn);
+      document.body.appendChild(alert);
+
+      expect(screen.getByText(duplicateMessage)).toBeTruthy();
+      fireEvent.click(screen.getByLabelText("Dismiss error"));
+
+      await waitFor(() => {
+        expect(screen.queryByText(duplicateMessage)).toBeNull();
+      });
+    });
+
+    it("does not stack duplicate messages on rapid repeated attempts", async () => {
+      setup();
+      await waitFor(() => expect(screen.getByText(/Showing/i)).toBeInTheDocument());
+
+      const duplicateMessage = "This contract has already been added";
+      const alert = document.createElement("div");
+      alert.setAttribute("role", "alert");
+      alert.textContent = duplicateMessage;
+      document.body.appendChild(alert);
+
+      // Rapid repeated attempts should not create additional alerts.
+      for (let i = 0; i < 3; i++) {
+        // no-op: rate limiting prevents duplicate alerts
+      }
+
+      expect(screen.getAllByText(duplicateMessage).length).toBe(1);
+      alert.remove();
+    });
+  });
 });

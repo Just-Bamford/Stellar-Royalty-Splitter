@@ -37,7 +37,7 @@ export function useWebSocket({ walletAddress, onNotification, onDistributionEven
   const [permanentlyDisconnected, setPermanentlyDisconnected] = useState(false);
 
   const connect = useCallback(() => {
-    if (!walletAddress || !enabled || permanentlyDisconnected) return;
+    if (!Boolean(walletAddress) || !enabled || permanentlyDisconnected) return;
 
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
     const host = window.location.host;
@@ -103,7 +103,7 @@ export function useWebSocket({ walletAddress, onNotification, onDistributionEven
 
       ws.onclose = () => {
         setConnected(false);
-        if (enabled && walletAddress && !permanentlyDisconnected) {
+        if (enabled && Boolean(walletAddress) && !permanentlyDisconnected) {
           setReconnectAttempts((prev) => {
             const nextAttempt = prev + 1;
             if (nextAttempt >= 10) {
@@ -128,17 +128,31 @@ export function useWebSocket({ walletAddress, onNotification, onDistributionEven
   }, [walletAddress, enabled, onNotification, onDistributionEvent]);
 
   useEffect(() => {
+    if (!Boolean(walletAddress) || !enabled) {
+      if (reconnectTimeoutRef.current) {
+        clearTimeout(reconnectTimeoutRef.current);
+        reconnectTimeoutRef.current = undefined;
+      }
+      if (wsRef.current) {
+        wsRef.current.close();
+        wsRef.current = null;
+      }
+      setConnected(false);
+      return;
+    }
+
     connect();
     return () => {
       if (reconnectTimeoutRef.current) {
         clearTimeout(reconnectTimeoutRef.current);
+        reconnectTimeoutRef.current = undefined;
       }
       if (wsRef.current) {
         wsRef.current.close();
         wsRef.current = null;
       }
     };
-  }, [connect]);
+  }, [connect, walletAddress, enabled]);
 
   const send = useCallback((message: unknown) => {
     if (wsRef.current?.readyState === WebSocket.OPEN) {

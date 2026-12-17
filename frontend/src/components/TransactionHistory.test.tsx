@@ -10,7 +10,7 @@
 import type { ComponentProps } from "react";
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 import "@testing-library/jest-dom";
-import { describe, beforeEach, test, expect, vi } from "vitest";
+import { describe, beforeEach, afterEach, test, expect, vi } from "vitest";
 import { TransactionHistory } from "./TransactionHistory";
 import { NetworkProvider } from "../context/NetworkContext";
 
@@ -273,6 +273,194 @@ describe("TransactionHistory filtering and search (#754)", () => {
       expect(screen.getByTitle(txA.initiatorAddress)).toBeTruthy();
       expect(screen.getByTitle(txB.initiatorAddress)).toBeTruthy();
     });
+  });
+});
+
+describe("TransactionHistory filter debouncing (#1540)", () => {
+  const txA = {
+    id: 20,
+    txHash: "txhashaaa",
+    contractId: MOCK_CONTRACT,
+    type: "distribute" as const,
+    initiatorAddress: "GALICE0000000000000000000000000000000000000000",
+    requestedAmount: "1000",
+    tokenId: "native",
+    timestamp: new Date("2026-01-01T00:00:00Z").toISOString(),
+    blockTime: new Date("2026-01-01T00:00:00Z").toISOString(),
+    status: "confirmed" as const,
+    errorMessage: null,
+  };
+  const txB = {
+    id: 21,
+    txHash: "txhashbbb",
+    contractId: MOCK_CONTRACT,
+    type: "secondary_distribute" as const,
+    initiatorAddress: "GBOB0000000000000000000000000000000000000000000",
+    requestedAmount: "5000",
+    tokenId: "USDC",
+    timestamp: new Date("2026-02-01T00:00:00Z").toISOString(),
+    blockTime: new Date("2026-02-01T00:00:00Z").toISOString(),
+    status: "confirmed" as const,
+    errorMessage: null,
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    mockGetTransactionHistory.mockImplementation(
+      async (_contractId: string, _limit: number, _offset: number, filters?: { search?: string }) => {
+        const q = filters?.search?.trim().toLowerCase();
+        const data = [txA, txB].filter(
+          (tx) =>
+            !q ||
+            tx.txHash.toLowerCase().includes(q) ||
+            tx.initiatorAddress.toLowerCase().includes(q),
+        );
+        return {
+          success: true,
+          data,
+          pagination: { limit: 10, offset: 0, total: data.length },
+        };
+      },
+    );
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  async function flushInitialLoad() {
+    await vi.advanceTimersByTimeAsync(0);
+    await waitFor(() => expect(screen.getByText(/Showing/i)).toBeTruthy());
+  }
+
+  it("debounces rapid filter input into a single API request", async () => {
+    renderHistory({ contractId: MOCK_CONTRACT });
+    await flushInitialLoad();
+    expect(mockGetTransactionHistory).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByText("Filters"));
+    const searchInput = screen.getByLabelText(
+      "Search by transaction ID or collaborator address",
+    );
+
+    // Rapid keystrokes within the debounce window.
+    fireEvent.change(searchInput, { target: { value: "t" } });
+    fireEvent.change(searchInput, { target: { value: "tx" } });
+    fireEvent.change(searchInput, { target: { value: "txh" } });
+    fireEvent.change(searchInput, { target: { value: "txhashaaa" } });
+
+    // No request should have fired yet.
+    expect(mockGetTransactionHistory).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(500);
+
+    await waitFor(() => {
+      expect(mockGetTransactionHistory).toHaveBeenCalledTimes(2);
+    });
+    expect(mockGetTransactionHistory).toHaveBeenLastCalledWith(
+      MOCK_CONTRACT,
+      expect.any(Number),
+      expect.any(Number),
+      expect.objectContaining({ search: "txhashaaa" }),
+    );
+  });
+
+  it("does not re-subscribe WebSocket listeners during the debounce window", async () => {
+    const addSpy = vi.spyOn(window, "addEventListener");
+    const removeSpy = vi.spyOn(window, "removeEventListener");
+
+    renderHistory({ contractId: MOCK_CONTRACT });
+    await flushInitialLoad();
+
+    const addCountBefore = addSpy.mock.calls.length;
+    const removeCountBefore = removeSpy.mock.calls.length;
+
+    fireEvent.click(screen.getByText("Filters"));
+    const searchInput = screen.getByLabelText(
+      "Search by transaction ID or collaborator address",
+    );
+    fireEvent.change(searchInput, { target: { value: "tx" } });
+    fireEvent.change(searchInput, { target: { value: "txhashaaa" } });
+
+    // Still inside the debounce window — no listener churn.
+    expect(addSpy.mock.calls.length).toBe(addCountBefore);
+    expect(removeSpy.mock.calls.length).toBe(removeCountBefore);
+
+    await vi.advanceTimersByTimeAsync(500);
+
+    addSpy.mockRestore();
+    removeSpy.mockRestore();
+  });
+
+  it("applies the latest filter when responses resolve out of order", async () => {
+    renderHistory({ contractId: MOCK_CONTRACT });
+    await flushInitialLoad();
+
+    // First debounced request (for "txhashaaa") resolves slowly.
+    let resolveSlow: (value: unknown) => void = () => {};
+    mockGetTransactionHistory.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveSlow = resolve;
+        }),
+    );
+
+    fireEvent.click(screen.getByText("Filters"));
+    const searchInput = screen.getByLabelText(
+      "Search by transaction ID or collaborator address",
+    );
+    fireEvent.change(searchInput, { target: { value: "txhashaaa" } });
+    await vi.advanceTimersByTimeAsync(500);
+
+    // Second debounced request (for "txhashbbb") resolves immediately.
+    mockGetTransactionHistory.mockImplementationOnce(async () => ({
+      success: true,
+      data: [txB],
+      pagination: { limit: 10, offset: 0, total: 1 },
+    }));
+
+    fireEvent.change(searchInput, { target: { value: "txhashbbb" } });
+    await vi.advanceTimersByTimeAsync(500);
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/View transaction txhashbbb/i)).toBeTruthy();
+    });
+
+    // Now the stale first response arrives — it must not overwrite the newer data.
+    resolveSlow({
+      success: true,
+      data: [txA],
+      pagination: { limit: 10, offset: 0, total: 1 },
+    });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(screen.getByLabelText(/View transaction txhashbbb/i)).toBeTruthy();
+    expect(screen.queryByLabelText(/View transaction txhashaaa/i)).toBeNull();
+  });
+
+  it("clears the debounce timer on unmount without issuing a request", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const { unmount } = renderHistory({ contractId: MOCK_CONTRACT });
+    await flushInitialLoad();
+    expect(mockGetTransactionHistory).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByText("Filters"));
+    const searchInput = screen.getByLabelText(
+      "Search by transaction ID or collaborator address",
+    );
+    fireEvent.change(searchInput, { target: { value: "txhashaaa" } });
+
+    // Unmount while the debounce timer is still pending.
+    unmount();
+
+    await vi.advanceTimersByTimeAsync(1000);
+
+    // The pending debounced fetch must never fire after unmount.
+    expect(mockGetTransactionHistory).toHaveBeenCalledTimes(1);
+    expect(errorSpy).not.toHaveBeenCalled();
+
+    errorSpy.mockRestore();
   });
 });
 

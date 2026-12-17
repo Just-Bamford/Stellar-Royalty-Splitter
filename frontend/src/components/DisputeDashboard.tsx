@@ -20,9 +20,12 @@ export function DisputeDashboard({ walletAddress = null }: DisputeDashboardProps
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   useWebSocket({
-    walletAddress,
+    walletAddress: walletAddress ?? null,
     enabled: Boolean(walletAddress),
     onNotification: (data: unknown) => {
+      if (!walletAddress) {
+        return;
+      }
       const payload = data as Record<string, unknown> | null;
       const status = typeof payload?.status === "string" ? payload.status : "";
       const disputeId =
