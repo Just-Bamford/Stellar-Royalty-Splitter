@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { isValidStellarAccountAddress } from "../../../shared/stellar-address";
 
-export const DRAFT_STORAGE_KEY = "srs_royalty_draft";
+/** Returns the localStorage key for the given contractId. */
+export function draftStorageKey(contractId: string): string {
+  return `draft_royalty_${contractId}`;
+}
+
 const AUTOSAVE_DELAY_MS = 5000;
 
 export interface DraftCollaborator {
@@ -29,29 +33,40 @@ function isValidDraft(value: unknown): value is RoyaltyDraft {
   );
 }
 
-function loadDraft(): RoyaltyDraft | null {
+function loadDraft(contractId: string): RoyaltyDraft | null {
+  const key = draftStorageKey(contractId);
   try {
-    const raw = localStorage.getItem(DRAFT_STORAGE_KEY);
+    const raw = localStorage.getItem(key);
     if (!raw) return null;
     const parsed: unknown = JSON.parse(raw);
     return isValidDraft(parsed) ? parsed : null;
-  } catch {
+  } catch (err) {
+    console.warn(
+      `[useRoyaltyDraft] Failed to parse draft for contract "${contractId}"; ignoring.`,
+      err,
+    );
     return null;
   }
 }
 
-function saveDraft(collaborators: DraftCollaborator[]): void {
+function saveDraft(contractId: string, collaborators: DraftCollaborator[]): void {
+  const key = draftStorageKey(contractId);
   try {
     const draft: RoyaltyDraft = { collaborators, savedAt: new Date().toISOString() };
-    localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(draft));
-  } catch {
-    // Storage quota exceeded or private browsing — fail silently.
+    localStorage.setItem(key, JSON.stringify(draft));
+  } catch (err) {
+    // QuotaExceededError or private-browsing restriction — degrade gracefully.
+    console.warn(
+      `[useRoyaltyDraft] Could not save draft for contract "${contractId}" (storage quota exceeded or unavailable).`,
+      err,
+    );
   }
 }
 
-function clearDraft(): void {
+function clearDraft(contractId: string): void {
+  const key = draftStorageKey(contractId);
   try {
-    localStorage.removeItem(DRAFT_STORAGE_KEY);
+    localStorage.removeItem(key);
   } catch {
     // ignore
   }
@@ -77,10 +92,15 @@ interface UseRoyaltyDraftReturn {
  * on return. Does not persist wallet secrets or signed payloads — only the
  * public address/percentage pairs that the contract's `initialize()` accepts.
  *
+ * Draft data is scoped to the given `contractId` using the key
+ * `draft_royalty_${contractId}`, so different contracts never share state.
+ *
+ * @param contractId  The contract being configured. Used to scope the draft key.
  * @param collaborators Current collaborator list from the form.
  * @param onRestore     Called with restored collaborators when user accepts a draft.
  */
 export function useRoyaltyDraft(
+  contractId: string,
   collaborators: DraftCollaborator[],
   onRestore: (collaborators: DraftCollaborator[]) => void,
 ): UseRoyaltyDraftReturn {
@@ -90,13 +110,15 @@ export function useRoyaltyDraft(
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isFirstRender = useRef(true);
 
-  // On mount: load any saved draft and offer it to the user.
+  // On mount (or when contractId changes): load any saved draft and offer it.
   useEffect(() => {
-    const draft = loadDraft();
+    isFirstRender.current = true;
+    const draft = loadDraft(contractId);
     if (draft) {
       setPendingDraft(draft);
     }
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [contractId]);
 
   // Debounced autosave whenever collaborators change (skip the very first render
   // so we don't overwrite a draft before the user has a chance to restore it).
@@ -117,7 +139,7 @@ export function useRoyaltyDraft(
           c.basisPoints.trim().length > 0,
       );
       if (hasContent && isCompleteValidDraft) {
-        saveDraft(collaborators);
+        saveDraft(contractId, collaborators);
         setSavedAt(new Date().toISOString());
       }
       setSaving(false);
@@ -127,7 +149,7 @@ export function useRoyaltyDraft(
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
       setSaving(false);
     };
-  }, [collaborators]);
+  }, [collaborators, contractId]);
 
   // Warn before the user navigates away while they have an in-progress form.
   useEffect(() => {
@@ -144,23 +166,23 @@ export function useRoyaltyDraft(
 
   const acceptDraft = useCallback(() => {
     if (pendingDraft) {
-      clearDraft();
+      clearDraft(contractId);
       onRestore(pendingDraft.collaborators);
       setPendingDraft(null);
     }
-  }, [pendingDraft, onRestore]);
+  }, [contractId, pendingDraft, onRestore]);
 
   const discardDraft = useCallback(() => {
-    clearDraft();
+    clearDraft(contractId);
     setPendingDraft(null);
-  }, []);
+  }, [contractId]);
 
   const clearSavedDraft = useCallback(() => {
-    clearDraft();
+    clearDraft(contractId);
     setPendingDraft(null);
     setSavedAt(null);
     setSaving(false);
-  }, []);
+  }, [contractId]);
 
   return { pendingDraft, acceptDraft, discardDraft, clearSavedDraft, saving, savedAt };
 }

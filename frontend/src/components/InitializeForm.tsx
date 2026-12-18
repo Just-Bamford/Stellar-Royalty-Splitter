@@ -142,7 +142,7 @@ export default function InitializeForm({
     clearSavedDraft,
     saving: draftSaving,
     savedAt: draftSavedAt,
-  } = useRoyaltyDraft(collaborators, restoreDraft);
+  } = useRoyaltyDraft(contractId, collaborators, restoreDraft);
 
   function triggerImport() {
     importInputRef.current?.click();
