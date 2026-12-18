@@ -58,6 +58,12 @@ instead of polling storage (#661).
 | `("royalty", "sec_dist")` | `distribute_secondary_royalties` | `(Address token, i128 pool_amount)` | Fired once per call, summarizing the total secondary pool amount distributed. |
 | `("royalty", "dist_strt")` | `distribute_resilient` | `(Address token, i128 total_amount, u32 recipient_count)` | Fired once, before any transfer is attempted. |
 | `("royalty", "dist_fail")` | `distribute_resilient` | `(Address token, Vec<Address> failed_recipients)` | Fired once, only if at least one recipient's transfer failed — lists every recipient whose transfer did not succeed. |
+| `("history_truncated", "drop")` | `record_distribution` | `(u64 dropped_record_id, u32 dropped_count, Symbol reason)` | Emitted when the oldest distribution record is evicted to keep history within its 500-record cap. `dropped_count` is `1` and `reason` is `"capacity"`. |
+
+`get_distribution_history` keeps the newest 500 distribution records. Each
+record added at capacity evicts the oldest record and emits the
+`history_truncated` event above, allowing indexers to detect the gap and
+reconcile older history if available.
 
 ### Why both a per-recipient and a summary event?
 

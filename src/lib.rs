@@ -456,7 +456,8 @@ pub enum ExtKey {
 pub const RATE_HISTORY_CAP: u32 = 20;
 
 /// Maximum number of distribution records kept in history (#775).
-/// Oldest entries are dropped when the cap is reached (FIFO).
+/// Oldest entries are dropped when the cap is reached (FIFO), and each
+/// eviction emits a `history_truncated` event.
 pub const DISTRIBUTION_HISTORY_LIMIT: u32 = 500;
 
 /// Maximum distribution history items per pagination request (#775).
@@ -4724,6 +4725,12 @@ impl RoyaltySplitter {
             storage::persistent_get(env, &StorageKey::DistributionRecords).unwrap_or(Vec::new(env));
 
         if records.len() >= DISTRIBUTION_HISTORY_LIMIT {
+            let dropped_id = records.get(0).unwrap().id;
+            env.events().publish(
+                (Symbol::new(env, "history_truncated"), symbol_short!("drop")),
+                (dropped_id, 1u32, symbol_short!("capacity")),
+            );
+
             let mut trimmed: Vec<DistributionRecord> = Vec::new(env);
             for i in 1..records.len() {
                 trimmed.push_back(records.get(i).unwrap());
