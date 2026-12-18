@@ -5,14 +5,27 @@
  * message includes the actual sum and the expected sum (10000) for all edge
  * cases near the boundary.
  */
-import { describe, test, expect } from "@jest/globals";
-import {
+import { jest, describe, test, expect } from "@jest/globals";
+
+// The shared stellar-address module resolves @stellar/stellar-sdk from outside
+// the backend directory, where it is not installed. Mock the shared module
+// directly with a lightweight regex-only address check so validation tests
+// run without the full Stellar SDK. (#1527 — pre-existing broken import)
+await jest.unstable_mockModule("../../shared/stellar-address.js", () => ({
+  isValidStellarAccountAddress: (addr) =>
+    typeof addr === "string" && /^G[A-Z2-7]{55}$/.test(addr),
+}));
+
+const {
   initializeSchema,
   distributeSchema,
   amountSchema,
   recordSecondarySaleSchema,
   distributeSecondarySchema,
-} from "../src/validation.js";
+  stellarAddress,
+  validateStellarAddress,
+  validateContractId,
+} = await import("../src/validation.js");
 
 const CONTRACT = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 const WALLET = "GAPTAQKSMN2ILFVHXDE5V274BUPC6QCRMJZYJFNGW7ENT2X3BQOS4M3C";
@@ -187,5 +200,110 @@ describe("distributeSchema & amount validation (issue #650)", () => {
       royaltyRate: 500,
     });
     expect(invalid.success).toBe(false);
+  });
+});
+
+describe("stellarAddress schema & validateStellarAddress — strict address checks (#1527)", () => {
+  // Valid 56-character G... Stellar public keys
+  const VALID_ADDRESSES = [
+    "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWNA",
+    "GA7E6YDRQKJ2JNOG27UPSCQ3FQ6U4X3QQGJKHNGF23T7QCI2FM6E3W2P",
+    "GBOW474QUGZMHVHF6YDRQKJ2JNOG27UPUCY4FU7E6UDBOKBZJJNWYPSI",
+    COLLAB1,
+    COLLAB2,
+  ];
+
+  // Invalid inputs that must be rejected
+  const INVALID_ADDRESSES = [
+    "",                                                              // empty
+    "not-an-address",                                               // wrong prefix
+    "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN",   // 55 chars (too short)
+    "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWNAB",  // 57 chars (too long)
+    "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",    // C... contract, not G...
+    null,
+    undefined,
+    123,
+  ];
+
+  test("stellarAddress schema accepts all known-valid G... addresses", () => {
+    for (const addr of VALID_ADDRESSES) {
+      const result = stellarAddress.safeParse(addr);
+      expect(result.success).toBe(true);
+    }
+  });
+
+  test("stellarAddress schema rejects all known-invalid inputs", () => {
+    for (const addr of INVALID_ADDRESSES) {
+      const result = stellarAddress.safeParse(addr);
+      expect(result.success).toBe(false);
+    }
+  });
+
+  test("stellarAddress schema error message mentions 'Invalid Stellar address'", () => {
+    const result = stellarAddress.safeParse("not-valid");
+    expect(result.success).toBe(false);
+    const messages = result.error.issues.map((i) => i.message).join(" ");
+    expect(messages).toMatch(/Invalid Stellar address/i);
+  });
+
+  test("validateStellarAddress returns true for a valid address", () => {
+    // validateStellarAddress(address, res) — pass a stub res that should not be called
+    const res = {
+      status: () => { throw new Error("res.status() should not be called for a valid address"); },
+    };
+    expect(validateStellarAddress(COLLAB1, res)).toBe(true);
+  });
+
+  test("validateStellarAddress returns false and calls res for an invalid address", () => {
+    const calls = [];
+    const res = {
+      status: (code) => ({
+        json: (body) => { calls.push({ code, body }); return res; },
+      }),
+    };
+
+    // Monkey-patch to match the actual sendError pattern used by validateStellarAddress
+    res.status = (code) => ({ json: (body) => { calls.push({ code, body }); } });
+
+    const result = validateStellarAddress("INVALID", res);
+    expect(result).toBe(false);
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls[0].code).toBe(400);
+  });
+
+  test("validateContractId returns true for a valid C... contract address", () => {
+    const res = {
+      status: () => { throw new Error("res.status() should not be called"); },
+    };
+    expect(validateContractId(CONTRACT, res)).toBe(true);
+  });
+
+  test("validateContractId returns false for a G... wallet address used as contractId", () => {
+    const calls = [];
+    const res = { status: (code) => ({ json: (body) => { calls.push({ code, body }); } }) };
+    expect(validateContractId(COLLAB1, res)).toBe(false);
+    expect(calls[0].code).toBe(400);
+  });
+
+  test("initializeSchema rejects when a collaborator address is a contract address (C...)", () => {
+    const result = initializeSchema.safeParse({
+      contractId: CONTRACT,
+      walletAddress: WALLET,
+      collaborators: [CONTRACT],  // C... contract address used where G... is required
+      shares: [10000],
+    });
+    expect(result.success).toBe(false);
+    const messages = result.error.issues.map((i) => i.message).join(" ");
+    expect(messages).toMatch(/Invalid Stellar address/i);
+  });
+
+  test("initializeSchema rejects empty collaborator address strings", () => {
+    const result = initializeSchema.safeParse({
+      contractId: CONTRACT,
+      walletAddress: WALLET,
+      collaborators: [""],
+      shares: [10000],
+    });
+    expect(result.success).toBe(false);
   });
 });

@@ -26,6 +26,7 @@ import {
 } from "../database/index.js";
 import { computeNextRun } from "../schedule-calculator.js";
 import { addAuditLog } from "../database/index.js";
+import { deliverScheduleWebhooks } from "../webhook-delivery.js";
 import logger from "../logger.js";
 
 export const paymentSchedulesRouter = Router();
@@ -124,6 +125,13 @@ paymentSchedulesRouter.post("/", (req, res) => {
     scheduleId: schedule.id,
     type: data.type,
     name: data.name,
+  });
+
+  // Deliver webhook for schedule creation
+  deliverScheduleWebhooks(data.contractId, "schedule.created", {
+    scheduleId: schedule.id,
+    name: schedule.name,
+    type: schedule.type,
   });
 
   return res.status(201).json({ success: true, data: schedule });
@@ -230,6 +238,14 @@ paymentSchedulesRouter.patch("/:id", (req, res) => {
     updates,
   });
 
+  // Deliver webhook for schedule update
+  deliverScheduleWebhooks(existing.contractId, "schedule.updated", {
+    scheduleId: id,
+    name: updated.name,
+    type: updated.type,
+    changes: updates,
+  });
+
   return res.json({ success: true, data: updated });
 });
 
@@ -251,6 +267,13 @@ paymentSchedulesRouter.delete("/:id", (req, res) => {
   addAuditLog(existing.contractId, "payment_schedule_deleted", "system", {
     scheduleId: id,
     name: existing.name,
+  });
+
+  // Deliver webhook for schedule deletion
+  deliverScheduleWebhooks(existing.contractId, "schedule.deleted", {
+    scheduleId: id,
+    name: existing.name,
+    type: existing.type,
   });
 
   return res.json({ success: true, message: `Schedule ${id} deleted` });

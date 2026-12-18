@@ -11,6 +11,6 @@ export function useRoyaltyStats(contractId: string | undefined) {
     queryKey: ["royaltyStats", contractId],
     queryFn: () => api.getRoyaltyStats(contractId!),
     enabled: !!contractId,
-    staleTime: QUERY_STALE_TIMES.analytics,
+    staleTime: 2 * 60_000,
   });
 }

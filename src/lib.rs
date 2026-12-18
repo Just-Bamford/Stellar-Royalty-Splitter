@@ -456,8 +456,8 @@ pub enum ExtKey {
 pub const RATE_HISTORY_CAP: u32 = 20;
 
 /// Maximum number of distribution records kept in history (#775).
-/// Oldest entries are dropped when the cap is reached (FIFO), and each
-/// eviction emits a `history_truncated` event.
+/// Oldest entries are dropped when the cap is reached (FIFO). Each drop emits
+/// a `(hist_trunc, drop)` event carrying the evicted record's id (#1219).
 pub const DISTRIBUTION_HISTORY_LIMIT: u32 = 500;
 
 /// Maximum distribution history items per pagination request (#775).
@@ -468,13 +468,57 @@ pub const DISTRIBUTION_HISTORY_PAGE_SIZE: u32 = 50;
 /// Configurable per-deployment via `set_max_secondary_pool_size`.
 pub const MAX_SECONDARY_POOL_SIZE: i128 = 1_000_000_000_000;
 
-/// Maximum number of collaborators accepted by `initialize`.
-/// Bounded by Soroban execution and storage costs.
+/// Maximum number of persistent contract collaborators accepted by `initialize`
+/// and `commit_initialize` (#1178).
+///
+/// ### Relationship with `MAX_RECIPIENTS`
+/// - **Domain distinction**: `MAX_COLLABORATORS` bounds the persistent contract
+///   members stored in `StorageKey::Collaborators` during contract initialization.
+///   These accounts hold governance weight (`TOTAL_SHARE_WEIGHT`), participate in
+///   proposal voting, and are tracked for vesting schedules and incentive bonuses.
+/// - **In-sync constraint**: `MAX_COLLABORATORS` and `MAX_RECIPIENTS` must remain
+///   in sync (`MAX_COLLABORATORS == MAX_RECIPIENTS`). When an admin updates the
+///   collaborator set post-initialization via `set_recipients`, that entry point
+///   validates the incoming list using `validate_recipient_list` (bounded by
+///   `MAX_RECIPIENTS`) and directly overwrites `StorageKey::Collaborators`. If
+///   `MAX_RECIPIENTS` were allowed to exceed `MAX_COLLABORATORS`, an admin could
+///   bypass the initialization collaborator bound post-facto.
+/// - **Resource bounding**: Both constants are pinned to 10 to guarantee that
+///   linear address loops (`validate_unique_addresses`, share validations, and
+///   payout token transfers) remain strictly within Soroban CPU/instruction and
+///   storage gas budgets.
+///
+/// ### Call sites guarded
+/// - `initialize` / `initialize_validated`: verifies `collaborators.len() <= MAX_COLLABORATORS`.
+/// - `commit_initialize`: verifies `collaborators.len() <= MAX_COLLABORATORS`.
 pub const MAX_COLLABORATORS: u32 = 10;
 
-/// Maximum number of recipients accepted by `set_recipients`, `set_default_recipients`,
-/// and `distribute_with_override`.
+/// Maximum number of split payout recipients accepted by `set_recipients`,
+/// `set_default_recipients`, `distribute_with_override`, and `clawback_dispute` (#1178).
+///
+/// ### Relationship with `MAX_COLLABORATORS`
+/// - **Domain distinction**: While `MAX_COLLABORATORS` limits the initial persistent
+///   governance and royalty collaborator set, `MAX_RECIPIENTS` limits payout
+///   targets across distribution and recipient configuration entry points.
+/// - **Why they must stay equal**: `set_recipients` accepts a `Vec<Recipient>`
+///   bounded by `MAX_RECIPIENTS`, but writes the resulting address list into
+///   `StorageKey::Collaborators`. Allowing `MAX_RECIPIENTS > MAX_COLLABORATORS`
+///   would permit expanding the stored collaborator list beyond the initialization
+///   capacity. Furthermore, both distribution execution costs and initialization
+///   validation costs scale linearly with recipient count; keeping both limits
+///   equal at 10 guarantees predictable, deterministic Soroban resource consumption.
+///
+/// ### Call sites guarded
+/// - `validate_recipient_list`: guards `set_recipients`, `set_default_recipients`,
+///   and `calculate_payouts` (used by `distribute_with_override`).
+/// - `clawback_dispute`: guards the batch clawback targets vector `from.len() <= MAX_RECIPIENTS`.
 pub const MAX_RECIPIENTS: u32 = 10;
+
+// Compile-time assertion: ensure MAX_COLLABORATORS and MAX_RECIPIENTS remain equal (#1178).
+const _: () = assert!(
+    MAX_COLLABORATORS == MAX_RECIPIENTS,
+    "MAX_COLLABORATORS and MAX_RECIPIENTS must remain in sync to preserve collaborator storage invariants"
+);
 
 /// Maximum number of admins in the multi-sig admin list (`set_admins`).
 pub const MAX_ADMIN_LIST: u32 = 10;
@@ -1141,7 +1185,11 @@ impl RoyaltySplitter {
     /// Core rate-set logic, shared by the admin-gated `set_royalty_rate`,
     /// the oracle refresh path, and governance execution. Does NOT perform
     /// authorization — callers are responsible for gating access first.
-    fn set_royalty_rate_value(env: &Env, new_rate: u32) -> Result<(), ContractError> {
+    fn set_royalty_rate_value(
+        env: &Env,
+        new_rate: u32,
+        caller: Address,
+    ) -> Result<(), ContractError> {
         if new_rate == 0 {
             return Err(ContractError::RoyaltyRateZero);
         }
@@ -1156,12 +1204,6 @@ impl RoyaltySplitter {
             .unwrap_or(0);
 
         storage::instance_set(env, &StorageKey::RoyaltyRate, &new_rate);
-
-        let caller: Address = env
-            .storage()
-            .instance()
-            .get(&StorageKey::Admin)
-            .ok_or(ContractError::NotInitialized)?;
 
         let mut history: Vec<RoyaltyRateChange> =
             storage::persistent_get::<Vec<RoyaltyRateChange>>(env, &StorageKey::RoyaltyRateHistory)
@@ -1194,7 +1236,8 @@ impl RoyaltySplitter {
     pub fn set_royalty_rate(env: Env, new_rate: u32) -> Result<(), ContractError> {
         storage::extend_instance_ttl(&env);
         Self::check_admin_auth(&env, auth::msg::SET_ROYALTY_RATE_ADMIN);
-        Self::set_royalty_rate_value(&env, new_rate)
+        let admin = Self::require_admin_address(&env)?;
+        Self::set_royalty_rate_value(&env, new_rate, admin)
     }
 
     pub fn get_royalty_rate_history(env: Env) -> Vec<RoyaltyRateChange> {
@@ -1330,7 +1373,7 @@ impl RoyaltySplitter {
         }
 
         let rate = Self::fetch_royalty_rate_from_oracle(env.clone())?;
-        Self::set_royalty_rate_value(&env, rate)?;
+        Self::set_royalty_rate_value(&env, rate, env.current_contract_address())?;
 
         config.last_updated = now;
         storage::instance_set(&env, &StorageKey::OracleConfig, &config);
@@ -4513,7 +4556,7 @@ impl RoyaltySplitter {
             return Ok(());
         }
 
-        Self::set_royalty_rate_value(&env, proposal.new_rate)?;
+        Self::set_royalty_rate_value(&env, proposal.new_rate, proposal.proposer.clone())?;
 
         proposal.executed = true;
         proposals.set(proposal_id, proposal.clone());
@@ -4726,9 +4769,14 @@ impl RoyaltySplitter {
 
         if records.len() >= DISTRIBUTION_HISTORY_LIMIT {
             let dropped_id = records.get(0).unwrap().id;
+
+            // #1219: make the eviction observable. Without this, an indexer
+            // rebuilding the full audit trail from on-chain history would see
+            // a silent gap once the cap is reached; on this event it should
+            // fall back to Horizon for the dropped range.
             env.events().publish(
-                (Symbol::new(env, "history_truncated"), symbol_short!("drop")),
-                (dropped_id, 1u32, symbol_short!("capacity")),
+                (Symbol::new(env, "hist_trunc"), symbol_short!("drop")),
+                dropped_id,
             );
 
             let mut trimmed: Vec<DistributionRecord> = Vec::new(env);
@@ -4873,6 +4921,7 @@ impl RoyaltySplitter {
     fn execute_sensitive_operation(
         env: &Env,
         operation: &SensitiveOperation,
+        caller: Address,
     ) -> Result<(), ContractError> {
         match operation {
             SensitiveOperation::Pause => {
@@ -4928,11 +4977,6 @@ impl RoyaltySplitter {
                     storage::instance_get::<u32>(env, &StorageKey::RoyaltyRate).unwrap_or(0);
                 storage::instance_set(env, &StorageKey::RoyaltyRate, new_rate);
                 let now = env.ledger().timestamp();
-                let caller = env
-                    .storage()
-                    .instance()
-                    .get::<StorageKey, Address>(&StorageKey::Admin)
-                    .unwrap_or(env.current_contract_address());
                 let entry = RoyaltyRateChange {
                     old_rate,
                     new_rate: *new_rate,
@@ -5073,7 +5117,7 @@ impl RoyaltySplitter {
 
         // If threshold is 1 (e.g. single admin or 1-of-N), execute immediately
         if threshold <= 1 {
-            Self::execute_sensitive_operation(&env, &operation)?;
+            Self::execute_sensitive_operation(&env, &operation, proposer.clone())?;
             proposal.executed = true;
             proposal.executed_at = now;
             env.events().publish(
@@ -5169,7 +5213,7 @@ impl RoyaltySplitter {
         );
 
         let executed = if proposal.approvals_count >= proposal.threshold {
-            Self::execute_sensitive_operation(&env, &proposal.operation)?;
+            Self::execute_sensitive_operation(&env, &proposal.operation, approver.clone())?;
             proposal.executed = true;
             proposal.executed_at = now;
             env.events().publish(
@@ -5742,7 +5786,7 @@ impl RoyaltySplitter {
         // Execute action conservatively
         match &proposal.action {
             GovProposalAction::ChangeRoyaltyRate(rate) => {
-                Self::set_royalty_rate_value(&env, *rate)?;
+                Self::set_royalty_rate_value(&env, *rate, proposal.proposer.clone())?;
             }
             GovProposalAction::SetTokenFeeOverride(token, fee_bps) => {
                 storage::instance_set(
@@ -5888,16 +5932,13 @@ impl RoyaltySplitter {
         }
 
         let now = env.ledger().timestamp();
-        let id: u64 = storage::instance_get::<u64>(&env, &StorageKey::Ext(ExtKey::UpgradeProposalCount))
-            .unwrap_or(0)
-            .checked_add(1)
-            .ok_or(ContractError::ArithmeticOverflow)?;
+        let id: u64 =
+            storage::instance_get::<u64>(&env, &StorageKey::Ext(ExtKey::UpgradeProposalCount))
+                .unwrap_or(0)
+                .checked_add(1)
+                .ok_or(ContractError::ArithmeticOverflow)?;
 
-        let proposer_weight = if let Ok(share) = Self::get_share(env.clone(), proposer.clone()) {
-            share
-        } else {
-            1_000
-        };
+        let proposer_weight = Self::get_share(env.clone(), proposer.clone()).unwrap_or(1_000);
 
         let proposal = UpgradeProposal {
             id,
@@ -5929,7 +5970,11 @@ impl RoyaltySplitter {
         let mut prop_votes: Map<Address, bool> = Map::new(&env);
         prop_votes.set(proposer.clone(), true);
         all_votes.set(id, prop_votes);
-        storage::persistent_set(&env, &StorageKey::Ext(ExtKey::UpgradeProposalVotes), &all_votes);
+        storage::persistent_set(
+            &env,
+            &StorageKey::Ext(ExtKey::UpgradeProposalVotes),
+            &all_votes,
+        );
 
         env.events().publish(
             (symbol_short!("upgrade"), symbol_short!("proposed")),
@@ -5961,7 +6006,9 @@ impl RoyaltySplitter {
         let mut proposals: Map<u64, UpgradeProposal> =
             storage::persistent_get(&env, &StorageKey::Ext(ExtKey::UpgradeProposals))
                 .ok_or(ContractError::ProposalNotFound)?;
-        let mut proposal = proposals.get(proposal_id).ok_or(ContractError::ProposalNotFound)?;
+        let mut proposal = proposals
+            .get(proposal_id)
+            .ok_or(ContractError::ProposalNotFound)?;
 
         let now = env.ledger().timestamp();
         if now > proposal.voting_ends_at {
@@ -5980,11 +6027,7 @@ impl RoyaltySplitter {
             return Err(ContractError::AlreadyVoted);
         }
 
-        let weight = if let Ok(share) = Self::get_share(env.clone(), voter.clone()) {
-            share
-        } else {
-            1_000
-        };
+        let weight = Self::get_share(env.clone(), voter.clone()).unwrap_or(1_000);
 
         if approve {
             proposal.yes_votes = proposal.yes_votes.saturating_add(weight);
@@ -5997,7 +6040,11 @@ impl RoyaltySplitter {
         proposals.set(proposal_id, proposal);
 
         storage::persistent_set(&env, &StorageKey::Ext(ExtKey::UpgradeProposals), &proposals);
-        storage::persistent_set(&env, &StorageKey::Ext(ExtKey::UpgradeProposalVotes), &all_votes);
+        storage::persistent_set(
+            &env,
+            &StorageKey::Ext(ExtKey::UpgradeProposalVotes),
+            &all_votes,
+        );
 
         env.events().publish(
             (symbol_short!("upgrade"), symbol_short!("voted")),
@@ -6028,7 +6075,9 @@ impl RoyaltySplitter {
         let mut proposals: Map<u64, UpgradeProposal> =
             storage::persistent_get(&env, &StorageKey::Ext(ExtKey::UpgradeProposals))
                 .ok_or(ContractError::ProposalNotFound)?;
-        let mut proposal = proposals.get(proposal_id).ok_or(ContractError::ProposalNotFound)?;
+        let mut proposal = proposals
+            .get(proposal_id)
+            .ok_or(ContractError::ProposalNotFound)?;
 
         if proposal.executed || proposal.rejected {
             return Err(ContractError::ProposalAlreadyExecuted);
@@ -6042,8 +6091,9 @@ impl RoyaltySplitter {
         }
 
         let now = env.ledger().timestamp();
-        let timelock_delay = storage::instance_get::<u64>(&env, &StorageKey::Ext(ExtKey::UpgradeTimelock))
-            .unwrap_or(DEFAULT_UPGRADE_TIMELOCK);
+        let timelock_delay =
+            storage::instance_get::<u64>(&env, &StorageKey::Ext(ExtKey::UpgradeTimelock))
+                .unwrap_or(DEFAULT_UPGRADE_TIMELOCK);
 
         let timelock_until = now.saturating_add(timelock_delay);
         proposal.scheduled_at = now;
@@ -6073,7 +6123,9 @@ impl RoyaltySplitter {
         let mut proposals: Map<u64, UpgradeProposal> =
             storage::persistent_get(&env, &StorageKey::Ext(ExtKey::UpgradeProposals))
                 .ok_or(ContractError::ProposalNotFound)?;
-        let mut proposal = proposals.get(proposal_id).ok_or(ContractError::ProposalNotFound)?;
+        let mut proposal = proposals
+            .get(proposal_id)
+            .ok_or(ContractError::ProposalNotFound)?;
 
         if proposal.executed {
             return Err(ContractError::ProposalAlreadyExecuted);
@@ -6093,17 +6145,28 @@ impl RoyaltySplitter {
             .get(&StorageKey::ContractVersion)
             .unwrap_or(String::from_str(&env, "1.0.0"));
 
-        storage::instance_set(&env, &StorageKey::Ext(ExtKey::PreviousVersion), &current_version);
+        storage::instance_set(
+            &env,
+            &StorageKey::Ext(ExtKey::PreviousVersion),
+            &current_version,
+        );
 
-        if let Some(curr_wasm) = storage::instance_get::<BytesN<32>>(&env, &StorageKey::Ext(ExtKey::CurrentWasmHash)) {
+        if let Some(curr_wasm) =
+            storage::instance_get::<BytesN<32>>(&env, &StorageKey::Ext(ExtKey::CurrentWasmHash))
+        {
             storage::instance_set(&env, &StorageKey::Ext(ExtKey::PreviousWasmHash), &curr_wasm);
         }
 
         // Native proxy upgrade: update executable code while preserving state and address
-        env.deployer().update_current_contract_wasm(proposal.new_wasm_hash.clone());
+        env.deployer()
+            .update_current_contract_wasm(proposal.new_wasm_hash.clone());
 
         storage::instance_set(&env, &StorageKey::ContractVersion, &proposal.new_version);
-        storage::instance_set(&env, &StorageKey::Ext(ExtKey::CurrentWasmHash), &proposal.new_wasm_hash);
+        storage::instance_set(
+            &env,
+            &StorageKey::Ext(ExtKey::CurrentWasmHash),
+            &proposal.new_wasm_hash,
+        );
 
         let mut records: Vec<MigrationRecord> =
             storage::persistent_get(&env, &StorageKey::AppliedMigrations).unwrap_or(Vec::new(&env));
@@ -6115,13 +6178,14 @@ impl RoyaltySplitter {
         });
         storage::persistent_set(&env, &StorageKey::AppliedMigrations, &records);
 
+        let new_wasm_hash = proposal.new_wasm_hash.clone();
         proposal.executed = true;
         proposals.set(proposal_id, proposal);
         storage::persistent_set(&env, &StorageKey::Ext(ExtKey::UpgradeProposals), &proposals);
 
         env.events().publish(
             (symbol_short!("upgrade"), symbol_short!("executed")),
-            (proposal_id, proposal.new_wasm_hash),
+            (proposal_id, new_wasm_hash),
         );
 
         Ok(())
@@ -6132,10 +6196,12 @@ impl RoyaltySplitter {
         storage::extend_instance_ttl(&env);
         auth::require_admin(&env, &caller, auth::msg::ROLLBACK_UPGRADE_ADMIN);
 
-        let prev_wasm = storage::instance_get::<BytesN<32>>(&env, &StorageKey::Ext(ExtKey::PreviousWasmHash))
-            .ok_or(ContractError::NO_PREVIOUS_VERSION)?;
-        let prev_ver = storage::instance_get::<String>(&env, &StorageKey::Ext(ExtKey::PreviousVersion))
-            .ok_or(ContractError::NO_PREVIOUS_VERSION)?;
+        let prev_wasm =
+            storage::instance_get::<BytesN<32>>(&env, &StorageKey::Ext(ExtKey::PreviousWasmHash))
+                .ok_or(ContractError::NO_PREVIOUS_VERSION)?;
+        let prev_ver =
+            storage::instance_get::<String>(&env, &StorageKey::Ext(ExtKey::PreviousVersion))
+                .ok_or(ContractError::NO_PREVIOUS_VERSION)?;
 
         let current_version: String = env
             .storage()
@@ -6143,7 +6209,8 @@ impl RoyaltySplitter {
             .get(&StorageKey::ContractVersion)
             .unwrap_or(String::from_str(&env, "1.0.0"));
 
-        env.deployer().update_current_contract_wasm(prev_wasm.clone());
+        env.deployer()
+            .update_current_contract_wasm(prev_wasm.clone());
 
         storage::instance_set(&env, &StorageKey::ContractVersion, &prev_ver);
         storage::instance_set(&env, &StorageKey::Ext(ExtKey::CurrentWasmHash), &prev_wasm);
@@ -6168,12 +6235,18 @@ impl RoyaltySplitter {
     }
 
     /// Read an upgrade proposal by ID (#1071).
-    pub fn get_upgrade_proposal(env: Env, proposal_id: u64) -> Result<UpgradeProposal, ContractError> {
+    pub fn get_upgrade_proposal(
+        env: Env,
+        proposal_id: u64,
+    ) -> Result<UpgradeProposal, ContractError> {
         storage::extend_instance_ttl(&env);
-        storage::persistent_get::<Map<u64, UpgradeProposal>>(&env, &StorageKey::Ext(ExtKey::UpgradeProposals))
-            .ok_or(ContractError::ProposalNotFound)?
-            .get(proposal_id)
-            .ok_or(ContractError::ProposalNotFound)
+        storage::persistent_get::<Map<u64, UpgradeProposal>>(
+            &env,
+            &StorageKey::Ext(ExtKey::UpgradeProposals),
+        )
+        .ok_or(ContractError::ProposalNotFound)?
+        .get(proposal_id)
+        .ok_or(ContractError::ProposalNotFound)
     }
 
     /// Read the configured upgrade timelock delay in seconds (#1071).
@@ -6184,7 +6257,11 @@ impl RoyaltySplitter {
     }
 
     /// Set upgrade timelock delay between 24h and 48h (#1071).
-    pub fn set_upgrade_timelock(env: Env, caller: Address, seconds: u64) -> Result<(), ContractError> {
+    pub fn set_upgrade_timelock(
+        env: Env,
+        caller: Address,
+        seconds: u64,
+    ) -> Result<(), ContractError> {
         storage::extend_instance_ttl(&env);
         auth::require_admin(&env, &caller, auth::msg::SET_UPGRADE_TIMELOCK_ADMIN);
 
@@ -6199,16 +6276,24 @@ impl RoyaltySplitter {
     /// Get current and previous upgrade/version information (#1071).
     pub fn get_upgrade_info(
         env: Env,
-    ) -> (String, Option<BytesN<32>>, Option<String>, Option<BytesN<32>>) {
+    ) -> (
+        String,
+        Option<BytesN<32>>,
+        Option<String>,
+        Option<BytesN<32>>,
+    ) {
         storage::extend_instance_ttl(&env);
         let current_version = env
             .storage()
             .instance()
             .get(&StorageKey::ContractVersion)
             .unwrap_or(String::from_str(&env, "1.0.0"));
-        let current_wasm = storage::instance_get::<BytesN<32>>(&env, &StorageKey::Ext(ExtKey::CurrentWasmHash));
-        let prev_ver = storage::instance_get::<String>(&env, &StorageKey::Ext(ExtKey::PreviousVersion));
-        let prev_wasm = storage::instance_get::<BytesN<32>>(&env, &StorageKey::Ext(ExtKey::PreviousWasmHash));
+        let current_wasm =
+            storage::instance_get::<BytesN<32>>(&env, &StorageKey::Ext(ExtKey::CurrentWasmHash));
+        let prev_ver =
+            storage::instance_get::<String>(&env, &StorageKey::Ext(ExtKey::PreviousVersion));
+        let prev_wasm =
+            storage::instance_get::<BytesN<32>>(&env, &StorageKey::Ext(ExtKey::PreviousWasmHash));
         (current_version, current_wasm, prev_ver, prev_wasm)
     }
 }
@@ -6228,21 +6313,41 @@ impl SplitterProxy {
         }
         storage::instance_set(&env, &StorageKey::Admin, &admin);
         storage::instance_set(&env, &StorageKey::ContractVersion, &version);
-        storage::instance_set(&env, &symbol_short!("logic"), &logic_contract);
+        env.storage()
+            .instance()
+            .set(&symbol_short!("logic"), &logic_contract);
     }
 
     pub fn upgrade_logic(env: Env, admin: Address, new_logic: Address, new_version: String) {
         admin.require_auth();
-        let current_admin: Address = env.storage().instance().get(&StorageKey::Admin).expect("not initialized");
+        let current_admin: Address = env
+            .storage()
+            .instance()
+            .get(&StorageKey::Admin)
+            .expect("not initialized");
         if admin != current_admin {
             panic!("unauthorized");
         }
-        let current_logic: Address = env.storage().instance().get(&symbol_short!("logic")).expect("no logic");
-        let current_ver: String = env.storage().instance().get(&StorageKey::ContractVersion).unwrap_or(String::from_str(&env, "1.0.0"));
+        let current_logic: Address = env
+            .storage()
+            .instance()
+            .get(&symbol_short!("logic"))
+            .expect("no logic");
+        let current_ver: String = env
+            .storage()
+            .instance()
+            .get(&StorageKey::ContractVersion)
+            .unwrap_or(String::from_str(&env, "1.0.0"));
 
-        storage::instance_set(&env, &symbol_short!("prev_log"), &current_logic);
-        storage::instance_set(&env, &symbol_short!("prev_ver"), &current_ver);
-        storage::instance_set(&env, &symbol_short!("logic"), &new_logic);
+        env.storage()
+            .instance()
+            .set(&symbol_short!("prev_log"), &current_logic);
+        env.storage()
+            .instance()
+            .set(&symbol_short!("prev_ver"), &current_ver);
+        env.storage()
+            .instance()
+            .set(&symbol_short!("logic"), &new_logic);
         storage::instance_set(&env, &StorageKey::ContractVersion, &new_version);
 
         env.events().publish(
@@ -6253,14 +6358,28 @@ impl SplitterProxy {
 
     pub fn rollback_logic(env: Env, admin: Address) {
         admin.require_auth();
-        let current_admin: Address = env.storage().instance().get(&StorageKey::Admin).expect("not initialized");
+        let current_admin: Address = env
+            .storage()
+            .instance()
+            .get(&StorageKey::Admin)
+            .expect("not initialized");
         if admin != current_admin {
             panic!("unauthorized");
         }
-        let prev_logic: Address = env.storage().instance().get(&symbol_short!("prev_log")).expect("no rollback logic");
-        let prev_ver: String = env.storage().instance().get(&symbol_short!("prev_ver")).expect("no rollback version");
+        let prev_logic: Address = env
+            .storage()
+            .instance()
+            .get(&symbol_short!("prev_log"))
+            .expect("no rollback logic");
+        let prev_ver: String = env
+            .storage()
+            .instance()
+            .get(&symbol_short!("prev_ver"))
+            .expect("no rollback version");
 
-        storage::instance_set(&env, &symbol_short!("logic"), &prev_logic);
+        env.storage()
+            .instance()
+            .set(&symbol_short!("logic"), &prev_logic);
         storage::instance_set(&env, &StorageKey::ContractVersion, &prev_ver);
 
         env.events().publish(
@@ -6270,15 +6389,10 @@ impl SplitterProxy {
     }
 
     pub fn get_logic(env: Env) -> Address {
-        env.storage().instance().get(&symbol_short!("logic")).expect("no logic")
-    }
-
-    pub fn get_version(env: Env) -> String {
-        env.storage().instance().get(&StorageKey::ContractVersion).expect("no version")
-    }
-
-    pub fn get_admin(env: Env) -> Address {
-        env.storage().instance().get(&StorageKey::Admin).expect("no admin")
+        env.storage()
+            .instance()
+            .get(&symbol_short!("logic"))
+            .expect("no logic")
     }
 }
 

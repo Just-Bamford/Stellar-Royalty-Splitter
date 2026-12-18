@@ -54,9 +54,6 @@ export const initializeSchema = z
 export const INITIALIZE_PAYLOAD_LIMIT_BYTES = 10 * 1024;
 export const INITIALIZE_COLLABORATORS_PAYLOAD_LIMIT_BYTES = 8 * 1024;
 
-// Named size limits ÔÇö kept in sync with on-chain MAX_COLLABORATORS / MAX_RECIPIENTS constants.
-export const MAX_COLLABORATORS_BACKEND = 20;
-
 // `.finite()` is load-bearing, not defensive: z.number().positive() is a plain
 // `> 0` test, and Infinity satisfies it. Without this the schema accepts
 // Infinity as a distribution amount, which then reaches BigInt() in
@@ -636,15 +633,16 @@ export const createScheduleSchema = z.object({
   tokenId: contractAddress,
   frequency: z.enum(["weekly", "biweekly", "monthly"]),
   dayOfWeek: z.number().int().min(0).max(6).optional().nullable(),
-  dayOfMonth: z.number().int().min(1).max(28).optional().nullable(),
+  dayOfMonth: z.number().int().min(1).max(28, "dayOfMonth must be 1–28 for monthly schedules to run reliably across all months").optional().nullable(),
   hourOfDay: z.number().int().min(0).max(23).optional().default(0),
   minuteOfHour: z.number().int().min(0).max(59).optional().default(0),
 }).superRefine(validateScheduleTiming);
 
 export const updateScheduleSchema = z.object({
+  walletAddress: stellarAddress.optional(),
   frequency: z.enum(["weekly", "biweekly", "monthly"]).optional(),
   dayOfWeek: z.number().int().min(0).max(6).optional().nullable(),
-  dayOfMonth: z.number().int().min(1).max(28).optional().nullable(),
+  dayOfMonth: z.number().int().min(1).max(28, "dayOfMonth must be 1–28 for monthly schedules to run reliably across all months").optional().nullable(),
   hourOfDay: z.number().int().min(0).max(23).optional(),
   minuteOfHour: z.number().int().min(0).max(59).optional(),
   enabled: z.boolean().optional(),

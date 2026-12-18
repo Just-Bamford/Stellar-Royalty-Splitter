@@ -39,8 +39,8 @@ export function FeatureFlagManager() {
     setLoading(true);
     setError(null);
     try {
-      const { flags: fetched } = await api.listFeatureFlags();
-      setFlags(fetched);
+      const response = await api.listFeatureFlags();
+      setFlags(response.flags ?? []);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Failed to load feature flags");
     } finally {
@@ -93,7 +93,7 @@ export function FeatureFlagManager() {
         api.getFeatureFlagHistory(name),
       ]);
       setHealth(healthData);
-      setHistory(historyData.history);
+      setHistory(historyData.history ?? []);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Failed to load flag details");
     }
@@ -106,7 +106,7 @@ export function FeatureFlagManager() {
     }
     await run(
       () => api.addFeatureFlagRule(name, { ruleType, value: ruleValue.trim(), enabled: true }),
-      "Targeting rule added",
+      "Targeting rule added"
     );
     setRuleValue("");
   }
@@ -185,7 +185,7 @@ export function FeatureFlagManager() {
                     onClick={() =>
                       run(
                         () => api.updateFeatureFlag(flag.name, { enabled: !flag.enabled }),
-                        `Flag ${flag.enabled ? "disabled" : "enabled"}`,
+                        `Flag ${flag.enabled ? "disabled" : "enabled"}`
                       )
                     }
                     disabled={loading}
@@ -196,9 +196,7 @@ export function FeatureFlagManager() {
                   <button
                     type="button"
                     className="ffm-danger"
-                    onClick={() =>
-                      run(() => api.rollbackFeatureFlag(flag.name, "Manual rollback"), "Flag rolled back")
-                    }
+                    onClick={() => run(() => api.rollbackFeatureFlag(flag.name, "Manual rollback"), "Flag rolled back")}
                     disabled={loading}
                     aria-label={`Rollback ${flag.name}`}
                   >
@@ -215,11 +213,9 @@ export function FeatureFlagManager() {
               </div>
 
               <div className="ffm-rollout">
-                <label htmlFor={`ffm-rollout-${flag.name}`}>
-                  Rollout percentage for {flag.name}
-                </label>
+                <label htmlFor={`ffm-rollout-${flag.id}`}>Rollout percentage for {flag.name}</label>
                 <input
-                  id={`ffm-rollout-${flag.name}`}
+                  id={`ffm-rollout-${flag.id}`}
                   type="number"
                   min={0}
                   max={100}
@@ -229,7 +225,7 @@ export function FeatureFlagManager() {
                     if (Number.isFinite(next) && next !== flag.rolloutPercentage) {
                       void run(
                         () => api.setFeatureFlagRollout(flag.name, next),
-                        `Rollout set to ${next}%`,
+                        `Rollout set to ${next}%`
                       );
                     }
                   }}
@@ -249,10 +245,7 @@ export function FeatureFlagManager() {
                           <button
                             type="button"
                             onClick={() =>
-                              run(
-                                () => api.removeFeatureFlagRule(flag.name, rule.id),
-                                "Rule removed",
-                              )
+                              run(() => api.removeFeatureFlagRule(flag.name, rule.id), "Rule removed")
                             }
                             disabled={loading}
                             aria-label={`Remove rule ${rule.value}`}
@@ -280,7 +273,11 @@ export function FeatureFlagManager() {
                         onChange={(e) => setRuleValue(e.target.value)}
                         placeholder="Wallet, org id, or role"
                       />
-                      <button type="button" onClick={() => handleAddRule(flag.name)} disabled={loading}>
+                      <button
+                        type="button"
+                        onClick={() => handleAddRule(flag.name)}
+                        disabled={loading}
+                      >
                         Add rule
                       </button>
                     </div>
@@ -301,10 +298,7 @@ export function FeatureFlagManager() {
                       <button
                         type="button"
                         onClick={() =>
-                          run(
-                            () => api.monitorFeatureFlag(flag.name),
-                            "Rollout monitored",
-                          )
+                          run(() => api.monitorFeatureFlag(flag.name), "Rollout monitored")
                         }
                         disabled={loading}
                       >

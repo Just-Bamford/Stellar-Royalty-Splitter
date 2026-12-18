@@ -11,6 +11,6 @@ export function useCollaborators(contractId: string | undefined) {
     queryKey: ["collaborators", contractId],
     queryFn: () => api.getCollaborators(contractId!),
     enabled: !!contractId,
-    staleTime: QUERY_STALE_TIMES.collaboratorDirectory,
+    staleTime: 5 * 60_000,
   });
 }
