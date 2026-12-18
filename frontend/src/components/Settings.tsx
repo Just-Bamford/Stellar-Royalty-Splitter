@@ -7,6 +7,10 @@ import {
 import { useUIStore } from "../store/uiStore";
 import { useSettingsStore } from "../store/settingsStore";
 import { useContractsStore } from "../store/contractsStore";
+import {
+  PreferencesProvider,
+  usePreferences,
+} from "../contexts/PreferencesContext";
 
 import { CopyButton } from "./CopyButton";
 import { PaymentPreferences } from "./PaymentPreferences";
@@ -20,11 +24,18 @@ interface SettingsProps {
   onClearContract?: () => void;
 }
 
-export const Settings: React.FC<SettingsProps> = ({
+export const Settings: React.FC<SettingsProps> = (props) => (
+  <PreferencesProvider>
+    <SettingsContent {...props} />
+  </PreferencesProvider>
+);
+
+const SettingsContent: React.FC<SettingsProps> = ({
   contractId,
   walletAddress,
   onClearContract,
 }) => {
+  const { exportPreferences, importPreferences } = usePreferences();
   const isDark = useUIStore((s) => s.isDark);
   const toggleTheme = useUIStore((s) => s.toggleTheme);
   const settings = useSettingsStore((s) => s.settings);
@@ -37,6 +48,11 @@ export const Settings: React.FC<SettingsProps> = ({
   const [saveStatus, setSaveStatus] = useState<string | null>(null);
   const [newContractId, setNewContractId] = useState("");
   const [contractError, setContractError] = useState<string | null>(null);
+  const [preferencesJson, setPreferencesJson] = useState("");
+  const [preferencesImportStatus, setPreferencesImportStatus] = useState<{
+    message: string;
+    hasErrors: boolean;
+  } | null>(null);
 
   const handleToggle = (key: keyof typeof localSettings) => {
     const newValue = !localSettings[key];
@@ -108,6 +124,27 @@ export const Settings: React.FC<SettingsProps> = ({
   const showSaveStatus = (message: string) => {
     setSaveStatus(message);
     setTimeout(() => setSaveStatus(null), 3000);
+  };
+
+  const handleExportPreferences = () => {
+    setPreferencesJson(exportPreferences());
+    setPreferencesImportStatus({
+      message: "Preferences exported to the text area.",
+      hasErrors: false,
+    });
+  };
+
+  const handleImportPreferences = () => {
+    const result = importPreferences(preferencesJson);
+    const count = result.importedKeys.length;
+    const message = result.errors.length
+      ? `${count > 0 ? `Imported ${count} preference(s). ` : "Import failed: "}${result.errors.join(" ")}`
+      : `Imported ${count} preference(s).`;
+
+    setPreferencesImportStatus({
+      message,
+      hasErrors: result.errors.length > 0,
+    });
   };
 
   return (
@@ -329,6 +366,38 @@ export const Settings: React.FC<SettingsProps> = ({
 
         {/* Notification Preferences (#605) */}
         <NotificationPreferences walletAddress={walletAddress ?? ""} />
+
+        <section className="settings-section">
+          <h2 className="section-title">Import and export preferences</h2>
+          <p className="setting-description">
+            Paste a preferences JSON object to import it, or export the current preferences below.
+          </p>
+          <textarea
+            aria-label="Preferences JSON"
+            className="setting-input"
+            rows={6}
+            style={{ boxSizing: "border-box", width: "100%", marginTop: "1rem" }}
+            value={preferencesJson}
+            onChange={(event) => setPreferencesJson(event.target.value)}
+          />
+          <div className="settings-actions">
+            <button className="btn-secondary" onClick={handleExportPreferences}>
+              Export
+            </button>
+            <button className="btn-primary" onClick={handleImportPreferences}>
+              Import
+            </button>
+          </div>
+          {preferencesImportStatus && (
+            <p
+              role={preferencesImportStatus.hasErrors ? "alert" : "status"}
+              aria-live="polite"
+              className="setting-description"
+            >
+              {preferencesImportStatus.message}
+            </p>
+          )}
+        </section>
 
         {/* About Section */}
         <section className="settings-section">
