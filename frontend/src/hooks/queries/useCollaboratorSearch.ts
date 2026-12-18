@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../../api";
+import { QUERY_STALE_TIMES } from "../../lib/queryClient";
 
 /**
  * Advanced collaborator search/filter/sort hook (#923).
@@ -117,6 +118,7 @@ export function useCollaboratorDirectoryData(contractId: string | undefined) {
       });
     },
     enabled: !!contractId,
+    staleTime: QUERY_STALE_TIMES.collaboratorDirectory,
   });
 }
 

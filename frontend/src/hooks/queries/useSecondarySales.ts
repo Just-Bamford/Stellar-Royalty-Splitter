@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../../api";
+import { QUERY_STALE_TIMES } from "../../lib/queryClient";
 
 /**
  * Fetches a paginated list of secondary (NFT resale) sales for a contract.
@@ -16,6 +17,7 @@ export function useSecondarySales(
     queryFn: () => api.getSecondarySales(contractId!, limit, offset, nftId),
     enabled: !!contractId,
     placeholderData: (prev) => prev,
+    staleTime: QUERY_STALE_TIMES.frequentlyUpdated,
   });
 }
 
@@ -33,5 +35,6 @@ export function useSecondaryDistributions(
     queryFn: () => api.getSecondaryRoyaltyDistributions(contractId!, limit, offset),
     enabled: !!contractId,
     placeholderData: (prev) => prev,
+    staleTime: QUERY_STALE_TIMES.frequentlyUpdated,
   });
 }

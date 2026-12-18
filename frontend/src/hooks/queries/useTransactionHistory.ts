@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../../api";
+import { QUERY_STALE_TIMES } from "../../lib/queryClient";
 
 type TxFilters = {
   type?: "distribute" | "initialize";
@@ -26,5 +27,6 @@ export function useTransactionHistory(
     queryFn: () => api.getTransactionHistory(contractId!, limit, offset, filters),
     enabled: !!contractId,
     placeholderData: (prev) => prev, // keep previous page visible while loading next
+    staleTime: QUERY_STALE_TIMES.frequentlyUpdated,
   });
 }

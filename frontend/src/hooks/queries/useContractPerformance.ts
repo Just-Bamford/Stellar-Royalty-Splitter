@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../../api";
+import { QUERY_STALE_TIMES } from "../../lib/queryClient";
 
 /**
  * Fetches contract performance data across all contracts.
@@ -12,5 +13,6 @@ export function useContractPerformance(
   return useQuery({
     queryKey: ["contractPerformance", dateRange],
     queryFn: () => api.getContractPerformance(dateRange, options),
+    staleTime: QUERY_STALE_TIMES.analytics,
   });
 }

@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../../api";
+import { QUERY_STALE_TIMES } from "../../lib/queryClient";
 
 /**
  * Fetches contract analytics for a given contract ID and optional date range.
@@ -16,5 +17,6 @@ export function useAnalytics(
     queryKey: ["analytics", contractId, dateRange],
     queryFn: () => api.getAnalytics(contractId!, dateRange),
     enabled: !!contractId,
+    staleTime: QUERY_STALE_TIMES.analytics,
   });
 }

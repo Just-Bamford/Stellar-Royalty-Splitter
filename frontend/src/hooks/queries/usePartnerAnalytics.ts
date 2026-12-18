@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../../api";
+import { QUERY_STALE_TIMES } from "../../lib/queryClient";
 
 /**
  * Fetches the partner analytics dashboard payload — calls over time, top
@@ -13,5 +14,6 @@ export function usePartnerAnalytics(days = 30, partnerId?: string) {
     queryKey: ["partner-analytics", days, partnerId ?? null],
     queryFn: () => api.getPartnerAnalytics(days, partnerId),
     enabled: days > 0,
+    staleTime: QUERY_STALE_TIMES.analytics,
   });
 }
