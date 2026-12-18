@@ -80,7 +80,9 @@ export default function DistributeForm({
   const [collaboratorsLoading, setCollaboratorsLoading] = useState(false);
   const [draftPrompt, setDraftPrompt] = useState<DistributionDraft | null>(null);
   const [draftDecisionMade, setDraftDecisionMade] = useState(false);
-  const { status, setStatus, clearStatus } = useFormStatus();
+  const { status, setStatus, clearStatus } = useFormStatus(
+    `srs_form_status:distribute:${walletAddress}:${contractId || "draft"}`,
+  );
 
   // Use TransactionContext's in-flight flag as the primary loading gate (#391)
   const [loading, setLoading] = useState(false);

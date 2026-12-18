@@ -22,7 +22,9 @@ const WASM_HASH_RE = /^[0-9a-fA-F]{64}$/;
 
 export function ContractUpgrade({ contractId, walletAddress }: Props) {
   const { network } = useNetwork();
-  const { status, setStatus, clearStatus } = useFormStatus();
+  const { status, setStatus, clearStatus } = useFormStatus(
+    `srs_form_status:contract-upgrade:${walletAddress}:${contractId || "draft"}`,
+  );
   const [wasmHash, setWasmHash] = useState("");
   const [currentVersion, setCurrentVersion] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);

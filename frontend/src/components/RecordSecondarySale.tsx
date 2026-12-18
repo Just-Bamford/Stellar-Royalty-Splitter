@@ -31,7 +31,9 @@ export default function RecordSecondarySale({
   });
 
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const { status, setStatus } = useFormStatus();
+  const { status, setStatus } = useFormStatus(
+    `srs_form_status:secondary-sale:${walletAddress}:${contractId || "draft"}`,
+  );
   const [loading, setLoading] = useState(false);
   const [calculatedRoyalty, setCalculatedRoyalty] = useState<bigint | null>(null);
 

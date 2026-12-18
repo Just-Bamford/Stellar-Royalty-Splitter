@@ -113,7 +113,9 @@ export default function InitializeForm({
   const [collaborators, setCollaborators] = useState<Collaborator[]>([
     { address: "", basisPoints: "" },
   ]);
-  const { status, setStatus } = useFormStatus();
+  const { status, setStatus } = useFormStatus(
+    `srs_form_status:initialize:${walletAddress}:${contractId || "draft"}`,
+  );
   const [loading, setLoading] = useState(false);
   const [pendingCommit, setPendingCommit] = useState<{
     collaborators: string[];
