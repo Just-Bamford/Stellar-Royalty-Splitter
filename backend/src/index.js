@@ -128,6 +128,7 @@ import { startBackupScheduler } from "./services/contract-backup.js";
 import { eventsRouter, commandsRouter } from "./routes/events.js";
 import { startL1WarmingScheduler, startL2WarmingScheduler } from "./cache-advanced.js";
 import { rightsRouter } from "./routes/rights-management.js";
+import { contractsRouter } from "./routes/contracts.js";
 import { treasuryRouter } from "./routes/treasury/index.js";
 import { carbonRouter } from "./routes/carbon.js";
 import { createTrafficShaper } from "./middleware/traffic-shaper.js";
@@ -622,6 +623,10 @@ app.use("/api/v1/commands", commandsRouter);
 // Rights Management System
 app.use("/api/v1/rights", writeLimiter);
 app.use("/api/v1/rights", rightsRouter);
+
+// Contract management with royalty type validation (#1543)
+app.use("/api/v1/contracts", writeLimiter);
+app.use("/api/v1/contracts", contractsRouter);
 
 // DAO Treasury Management (#1076)
 app.use("/api/v1/treasury", writeLimiter);
