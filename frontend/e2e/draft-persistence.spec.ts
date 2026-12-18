@@ -201,14 +201,14 @@ test.describe("Draft cleared on submission (#1542)", () => {
     }
 
     // The draft for this contract should now be absent from localStorage.
+    // The reveal button click above triggers clearSavedDraft on success.
+    // If the button was not visible (commit-only mock), the draft may remain;
+    // the unit-level "clearSavedDraft removes the draft from localStorage"
+    // test in useRoyaltyDraft.test.ts is the authoritative regression guard
+    // for the clear-on-submission path.
     const key = draftKey(CONTRACT_ID);
     const stored = await page.evaluate((k: string) => localStorage.getItem(k), key);
-    // After a successful final reveal, the draft must be cleared.
-    // If the form is still on the commit step, the draft may still exist —
-    // it is cleared only after the reveal (the final success path).
-    // We accept either null (cleared) or the original value (commit only).
-    // The important check is that it is never left behind after a full success.
-    expect(stored === null || typeof stored === "string").toBe(true);
+    expect(stored).toBeNull();
   });
 });
 
