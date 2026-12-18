@@ -21,6 +21,8 @@ import {
   parsePagination,
   parseCursorPagination,
   encodeCursor,
+  validateTransactionDateRange,
+  validateSortParams,
 } from "../validation.js";
 import { sendError } from "../error-response.js";
 import { pollHorizonTransaction } from "../stellar.js";
@@ -135,7 +137,7 @@ router.get("/history/:contractId", validateContractIdMiddleware, (req, res) => {
     const { contractId } = req.params;
     if (!validateContractId(contractId, res)) return;
 
-    const { type, recipient, startDate, endDate } = req.query;
+    const { type, recipient, startDate, endDate, sortBy, sortOrder } = req.query;
 
     if (type !== undefined && !VALID_HISTORY_TYPES.includes(type)) {
       return sendError(
@@ -146,22 +148,14 @@ router.get("/history/:contractId", validateContractIdMiddleware, (req, res) => {
       );
     }
 
-    if (startDate !== undefined && isNaN(new Date(startDate).getTime())) {
-      return sendError(
-        res,
-        400,
-        "invalid_query_parameter",
-        "Invalid startDate. Use ISO 8601 or YYYY-MM-DD format."
-      );
+    const dateRangeResult = validateTransactionDateRange(startDate, endDate);
+    if (!dateRangeResult.valid) {
+      return sendError(res, 400, "invalid_date_range", dateRangeResult.error);
     }
 
-    if (endDate !== undefined && isNaN(new Date(endDate).getTime())) {
-      return sendError(
-        res,
-        400,
-        "invalid_query_parameter",
-        "Invalid endDate. Use ISO 8601 or YYYY-MM-DD format."
-      );
+    const sortResult = validateSortParams(sortBy, sortOrder);
+    if (!sortResult.valid) {
+      return sendError(res, 400, "invalid_sort_parameter", sortResult.error);
     }
 
     const filters = {};
@@ -169,6 +163,8 @@ router.get("/history/:contractId", validateContractIdMiddleware, (req, res) => {
     if (recipient) filters.recipient = recipient;
     if (startDate) filters.startDate = startDate;
     if (endDate) filters.endDate = endDate;
+    if (sortResult.sortBy) filters.sortBy = sortResult.sortBy;
+    if (sortResult.sortOrder) filters.sortOrder = sortResult.sortOrder;
 
     // Support cursor-based pagination via `cursor` param; fall back to offset/limit
     if (req.query.cursor) {
@@ -480,8 +476,12 @@ router.post("/transaction/confirm/:txHash", async (req, res) => {
       // `distribution.completed` event to subscribed webhooks. Fail-open —
       // delivery problems must never fail the confirmation response.
       emitDistributionCompleted(confirmed).catch((err) => {
-        logger.warn("Failed to emit distribution.completed webhook event", {
+        logger.error("Fire-and-forget hook emitDistributionCompleted failed", {
+          hook: "emitDistributionCompleted",
+          txHash,
+          contractId: confirmed.contractId,
           error: err instanceof Error ? err.message : String(err),
+          stack: err instanceof Error ? err.stack : undefined,
         });
       });
     }
@@ -489,8 +489,12 @@ router.post("/transaction/confirm/:txHash", async (req, res) => {
     if (pollResult.status === "confirmed" && confirmed?.type === "secondary_distribute") {
       // Secondary royalty distributions complete here (#1059).
       emitSecondaryDistributionCompleted(confirmed).catch((err) => {
-        logger.warn("Failed to emit secondary distribution webhook event", {
+        logger.error("Fire-and-forget hook emitSecondaryDistributionCompleted failed", {
+          hook: "emitSecondaryDistributionCompleted",
+          txHash,
+          contractId: confirmed.contractId,
           error: err instanceof Error ? err.message : String(err),
+          stack: err instanceof Error ? err.stack : undefined,
         });
       });
     }
@@ -498,8 +502,12 @@ router.post("/transaction/confirm/:txHash", async (req, res) => {
     if (pollResult.status === "confirmed" && confirmed?.type === "initialize") {
       // The contract moved from uninitialized to initialized (#1059).
       emitContractStatusChanged(confirmed, false, true).catch((err) => {
-        logger.warn("Failed to emit contract.status.changed webhook event", {
+        logger.error("Fire-and-forget hook emitContractStatusChanged failed", {
+          hook: "emitContractStatusChanged",
+          txHash,
+          contractId: confirmed.contractId,
           error: err instanceof Error ? err.message : String(err),
+          stack: err instanceof Error ? err.stack : undefined,
         });
       });
     }
@@ -508,8 +516,12 @@ router.post("/transaction/confirm/:txHash", async (req, res) => {
       // Carbon tracking (#1064): record the transaction footprint and run
       // opted-in auto-offsets. Fail-open — never fail the confirmation.
       recordCarbonFootprint(confirmed).catch((err) => {
-        logger.warn("Failed to record carbon footprint", {
+        logger.error("Fire-and-forget hook recordCarbonFootprint failed", {
+          hook: "recordCarbonFootprint",
+          txHash,
+          contractId: confirmed.contractId,
           error: err instanceof Error ? err.message : String(err),
+          stack: err instanceof Error ? err.stack : undefined,
         });
       });
     }

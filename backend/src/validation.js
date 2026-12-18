@@ -526,6 +526,188 @@ export const analyticsQuerySchema = z
     }
   });
 
+// ── Transaction history query validation (#1553) ───────────────────────────────
+
+/**
+ * Whitelisted columns accepted by the `sortBy` query parameter on transaction
+ * history endpoints. Anything outside this list is rejected with a 400 so that
+ * user input can never reach an ORDER BY clause unvalidated.
+ */
+export const ALLOWED_TRANSACTION_SORT_COLUMNS = [
+  "date",
+  "timestamp",
+  "amount",
+  "requestedAmount",
+  "type",
+  "status",
+  "id",
+];
+
+/**
+ * Maximum span (in days) allowed between `startDate` and `endDate` on
+ * transaction history queries. Defaults to 365 days and can be overridden via
+ * the TRANSACTION_MAX_DATE_RANGE_DAYS environment variable.
+ */
+export const MAX_TRANSACTION_DATE_RANGE_DAYS = (() => {
+  const raw = Number(process.env.TRANSACTION_MAX_DATE_RANGE_DAYS);
+  return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 365;
+})();
+
+const ISO_8601_DATE_PATTERN =
+  /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
+
+/**
+ * Strictly parse an ISO 8601 date/datetime string.
+ * Returns a Date on success, or null if the value is not a valid ISO 8601
+ * string (e.g. "01/02/2024", "yesterday", "2024-13-45").
+ */
+function parseIso8601Date(value) {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!ISO_8601_DATE_PATTERN.test(trimmed)) return null;
+  const date = new Date(trimmed);
+  if (Number.isNaN(date.getTime())) return null;
+  return date;
+}
+
+/**
+ * Validate a transaction history date range.
+ *
+ * - `startDate` / `endDate` must be ISO 8601 strings (YYYY-MM-DD or full
+ *   ISO 8601 datetime, e.g. 2024-01-01T00:00:00Z).
+ * - `endDate` must not be earlier than `startDate`.
+ * - The span must not exceed MAX_TRANSACTION_DATE_RANGE_DAYS (default 365).
+ *
+ * Returns `{ valid: true }` or `{ valid: false, error }` with a descriptive
+ * message explaining the expected format and limits.
+ */
+export function validateTransactionDateRange(startDate, endDate) {
+  const start = startDate === undefined || startDate === null || startDate === "" ? null : startDate;
+  const end = endDate === undefined || endDate === null || endDate === "" ? null : endDate;
+
+  let startDateObj = null;
+  let endDateObj = null;
+
+  if (start !== null) {
+    startDateObj = parseIso8601Date(start);
+    if (!startDateObj) {
+      return {
+        valid: false,
+        error:
+          "Invalid startDate: must be a valid ISO 8601 date (e.g. 2024-01-01 or 2024-01-01T00:00:00Z).",
+      };
+    }
+  }
+
+  if (end !== null) {
+    endDateObj = parseIso8601Date(end);
+    if (!endDateObj) {
+      return {
+        valid: false,
+        error:
+          "Invalid endDate: must be a valid ISO 8601 date (e.g. 2024-01-02 or 2024-01-02T23:59:59Z).",
+      };
+    }
+  }
+
+  if (startDateObj && endDateObj) {
+    if (endDateObj.getTime() < startDateObj.getTime()) {
+      return {
+        valid: false,
+        error: "Invalid date range: endDate must be greater than or equal to startDate.",
+      };
+    }
+    const rangeMs = endDateObj.getTime() - startDateObj.getTime();
+    const rangeDays = rangeMs / (24 * 60 * 60 * 1000);
+    if (rangeDays > MAX_TRANSACTION_DATE_RANGE_DAYS) {
+      return {
+        valid: false,
+        error: `Invalid date range: the range between startDate and endDate must not exceed ${MAX_TRANSACTION_DATE_RANGE_DAYS} days.`,
+      };
+    }
+  }
+
+  return { valid: true };
+}
+
+/**
+ * Validate transaction history sort parameters.
+ *
+ * - `sortBy` must be one of ALLOWED_TRANSACTION_SORT_COLUMNS.
+ * - `sortOrder` must be "asc" or "desc" (case-insensitive).
+ *
+ * Returns `{ valid: true }` or `{ valid: false, error }`.
+ */
+export function validateSortParams(sortBy, sortOrder) {
+  if (sortBy !== undefined && sortBy !== null && sortBy !== "") {
+    if (typeof sortBy !== "string" || !ALLOWED_TRANSACTION_SORT_COLUMNS.includes(sortBy)) {
+      return {
+        valid: false,
+        error: `Invalid sortBy: must be one of ${ALLOWED_TRANSACTION_SORT_COLUMNS.join(", ")}.`,
+      };
+    }
+  }
+
+  if (sortOrder !== undefined && sortOrder !== null && sortOrder !== "") {
+    if (typeof sortOrder !== "string") {
+      return {
+        valid: false,
+        error: 'Invalid sortOrder: must be either "asc" or "desc".',
+      };
+    }
+    const normalized = sortOrder.trim().toLowerCase();
+    if (normalized !== "asc" && normalized !== "desc") {
+      return {
+        valid: false,
+        error: 'Invalid sortOrder: must be either "asc" or "desc".',
+      };
+    }
+  }
+
+  return { valid: true };
+}
+
+/**
+ * Zod schema for transaction history query params.
+ * Validates ISO 8601 date range (endDate >= startDate, max span) and
+ * whitelisted sortBy / sortOrder values.
+ */
+export const transactionHistoryQuerySchema = z
+  .object({
+    startDate: z.string().optional(),
+    endDate: z.string().optional(),
+    sortBy: z.string().optional(),
+    sortOrder: z.string().optional(),
+    limit: z.coerce
+      .number({ invalid_type_error: "limit must be a number" })
+      .int("limit must be an integer")
+      .min(1, "limit must be at least 1")
+      .max(100, "limit must be at most 100")
+      .default(10),
+    offset: z.coerce
+      .number({ invalid_type_error: "offset must be a number" })
+      .int("offset must be an integer")
+      .min(0, "offset must be >= 0")
+      .default(0),
+  })
+  .superRefine((d, ctx) => {
+    const dateResult = validateTransactionDateRange(d.startDate, d.endDate);
+    if (!dateResult.valid) {
+      const field = dateResult.error.startsWith("Invalid startDate")
+        ? "startDate"
+        : dateResult.error.startsWith("Invalid endDate")
+          ? "endDate"
+          : "startDate";
+      ctx.addIssue({ code: "custom", path: [field], message: dateResult.error });
+    }
+
+    const sortResult = validateSortParams(d.sortBy, d.sortOrder);
+    if (!sortResult.valid) {
+      const field = sortResult.error.startsWith("Invalid sortBy") ? "sortBy" : "sortOrder";
+      ctx.addIssue({ code: "custom", path: [field], message: sortResult.error });
+    }
+  });
+
 /**
  * Express middleware that validates query params against a Zod schema.
  * On success, req.query is replaced with the parsed (coerced + defaulted) value.

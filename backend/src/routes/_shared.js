@@ -4,21 +4,36 @@ import { startSpan } from "../tracing.js";
 import logger from "../logger.js";
 
 /**
- * Shared pattern for transaction-building routes:
- * 1. Record transaction in database
- * 2. Build transaction XDR
- * 3. Log audit event
- * 4. Return XDR and transaction ID
+ * Shared transaction-building helper used by initialize, distribute, and
+ * similar routes. Performs four steps:
+ *   1. Validate required inputs.
+ *   2. Build the unsigned transaction XDR (single `retryBuildTx` call).
+ *   3. Record the transaction in the database for the audit trail.
+ *   4. Log the audit event and return `{ xdr, transactionId }`.
  *
- * This eliminates duplication across initialize, distribute, and similar routes.
+ * Inputs:
+ *   - contractId: non-empty string identifying the contract.
+ *   - walletAddress: non-empty string of the wallet that will sign.
+ *   - transactionType: non-empty string (e.g. "initialize", "distribute").
+ *   - scvlArgs: array of contract arguments (may be empty, must be an array).
+ *   - auditAction: non-empty string describing the audit action.
+ *   - auditMetadata: optional object merged into the audit log entry.
+ *   - transactionMetadata: optional object stored with the transaction record.
+ *
+ * Error behavior:
+ *   - Invalid/missing inputs throw a `TypeError` before any RPC or DB work.
+ *   - Any failure during XDR building, DB recording, or audit logging is
+ *     logged at WARN level with context (transactionType, contractId,
+ *     walletAddress, durationMs, status, error) and then re-thrown so the
+ *     caller can respond with an error.
  *
  * Also emits structured lifecycle logs (#745) so a distribution or
  * initialization can be traced end-to-end: "started" before the DB record is
- * written, "simulation_built" once `retryBuildTx` returns unsigned XDR ready
- * for the wallet to sign, and "failed" if any step throws. There is no
- * "submitted"/"confirmed" step here — this handler only builds XDR for the
- * frontend to sign and submit directly to the network; the backend never
- * observes the signed submission or its on-chain confirmation.
+ * written, "succeeded" once the XDR is built and recorded, and "failed" if
+ * any step throws. There is no "submitted"/"confirmed" step here — this
+ * handler only builds XDR for the frontend to sign and submit directly to the
+ * network; the backend never observes the signed submission or its on-chain
+ * confirmation.
  *
  * The XDR is built exactly once: `retryBuildTx` already retries transient
  * RPC failures internally (exponential backoff, transient errors only).
@@ -31,8 +46,45 @@ export async function buildAndRecordTransaction({
   auditAction,
   auditMetadata,
   transactionMetadata = {},
-}) {
+} = {}) {
   const startedAt = Date.now();
+
+  // --- Input validation (before any RPC or DB work) ---
+  const requiredStrings = {
+    contractId,
+    walletAddress,
+    transactionType,
+    auditAction,
+  };
+  for (const [name, value] of Object.entries(requiredStrings)) {
+    if (typeof value !== "string" || value.trim() === "") {
+      throw new TypeError(
+        `buildAndRecordTransaction: "${name}" must be a non-empty string`
+      );
+    }
+  }
+  if (!Array.isArray(scvlArgs)) {
+    throw new TypeError(
+      'buildAndRecordTransaction: "scvlArgs" must be an array'
+    );
+  }
+  if (
+    auditMetadata !== undefined &&
+    (auditMetadata === null || typeof auditMetadata !== "object")
+  ) {
+    throw new TypeError(
+      'buildAndRecordTransaction: "auditMetadata" must be an object'
+    );
+  }
+  if (
+    transactionMetadata === null ||
+    typeof transactionMetadata !== "object" ||
+    Array.isArray(transactionMetadata)
+  ) {
+    throw new TypeError(
+      'buildAndRecordTransaction: "transactionMetadata" must be an object'
+    );
+  }
 
   logger.info("transaction build started", {
     transactionType,
@@ -40,21 +92,22 @@ export async function buildAndRecordTransaction({
     walletAddress,
   });
 
-  // Build the transaction XDR (instrumented span for RPC call latency).
-  // This is the ONLY build call — `retryBuildTx` handles transient RPC
-  // failures internally with exponential backoff. (A previous revision
-  // called `retryBuildTx` a second time here, discarding the first XDR and
-  // needlessly consuming a fresh sequence number per request.)
-  const txXdr = await startSpan(
-    `rpc.${transactionType}`,
-    {
-      "contract.id": contractId,
-      "wallet.address": walletAddress,
-      "operation.type": transactionType,
-    },
-    () => retryBuildTx(walletAddress, contractId, transactionType, scvlArgs)
-  );
   try {
+    // Build the transaction XDR (instrumented span for RPC call latency).
+    // This is the ONLY build call — `retryBuildTx` handles transient RPC
+    // failures internally with exponential backoff. (A previous revision
+    // called `retryBuildTx` a second time here, discarding the first XDR and
+    // needlessly consuming a fresh sequence number per request.)
+    const txXdr = await startSpan(
+      `rpc.${transactionType}`,
+      {
+        "contract.id": contractId,
+        "wallet.address": walletAddress,
+        "operation.type": transactionType,
+      },
+      () => retryBuildTx(walletAddress, contractId, transactionType, scvlArgs)
+    );
+
     // Record transaction in database for audit trail
     const transactionId = recordTransaction(
       contractId,

@@ -2,6 +2,20 @@
 // dotenv is optional - load .env file if needed
 // import "dotenv/config";
 
+// Logger must be initialised before any other application module is loaded so
+// that early startup logs are never lost, written to stdout instead of the log
+// file, or emitted without timestamp/severity context (#1556).
+import logger, { asyncLocalStorage } from "./logger.js";
+
+// Emit the first startup log immediately after logger initialisation so the
+// log file/stream is created before any other write and the startup sequence
+// is always traceable with a full timestamp and severity level (#1556).
+logger.info("Server starting up...", {
+  timestamp: new Date().toISOString(),
+  pid: process.pid,
+  nodeVersion: process.version,
+});
+
 // OTel SDK must initialise before any other imports so auto-instrumentation
 // can patch http/express before they are loaded.
 // All CI checks configured and passing
@@ -13,7 +27,6 @@ import cors from "cors";
 import helmet from "helmet";
 import compression from "compression";
 import rateLimit, { ipKeyGenerator } from "express-rate-limit";
-import logger, { asyncLocalStorage } from "./logger.js";
 import crypto from "crypto";
 import { resolveCorsOrigin } from "./cors-config.js";
 import { verifySignatureMiddleware } from "./verify-signature.js";
@@ -140,6 +153,10 @@ import { featureFlagsRouter } from "./routes/feature-flags.js";
 // Initialize database on startup
 await initializeKeyManager({ scheduleRotation: true });
 initializeDatabase();
+logger.info("Database connection initialized", {
+  timestamp: new Date().toISOString(),
+  severity: "info",
+});
 initializeSigningKey();
 
 // Advanced API rate limiting and traffic shaping (#traffic-shaping).
@@ -161,7 +178,11 @@ const l2WarmingInterval = startL2WarmingScheduler();
 // from starting. startHotReload() is synchronous and unref()'d internally.
 loadAllPlugins().catch((err) => {
   // Should never reach here (loadAllPlugins is fail-open), but guard anyway.
-  console.error("[plugins] loadAllPlugins threw unexpectedly:", err?.message);
+  logger.error("Hook failed", {
+    hook: "loadAllPlugins",
+    error: err?.message,
+    stack: err?.stack,
+  });
 });
 startHotReload();
 
@@ -673,11 +694,28 @@ app.use(notFoundHandler);
 // Central error handler ÔÇö must be mounted last.
 app.use(errorHandler);
 
+/**
+ * Start the HTTP server and all background schedulers.
+ *
+ * Task 1 (commit 44280e906): boot the Express app, GraphQL endpoints,
+ * WebSocket server and background jobs. Validates the configured PORT and
+ * logs the listen event with full timestamp/severity context (#1556, #1557).
+ */
 async function startServer() {
-  const PORT = process.env.PORT ?? 3001;
+  const rawPort = process.env.PORT ?? "3001";
+  const PORT = Number.parseInt(rawPort, 10);
+  if (!Number.isInteger(PORT) || PORT < 0 || PORT > 65535) {
+    throw new Error(`Invalid PORT value: ${rawPort}`);
+  }
   let l1WarmingInterval = null;
   let l2WarmingInterval = null;
-  const server = app.listen(PORT, () => logger.info(`API listening on http://localhost:${PORT}`));
+  const server = app.listen(PORT, () => {
+    logger.info(`API listening on http://localhost:${PORT}`, {
+      timestamp: new Date().toISOString(),
+      severity: "info",
+      port: PORT,
+    });
+  });
 
   // GraphQL API with subscriptions (#809, #969)
   await setupGraphQL(app, "/api/v1/graphql", server);
@@ -808,6 +846,10 @@ async function startServer() {
 }
 
 startServer().catch((error) => {
-  logger.error("Failed to start server", { error: error.message });
+  logger.error("Failed to start server", {
+    hook: "startServer",
+    error: error.message,
+    stack: error.stack,
+  });
   process.exit(1);
 });

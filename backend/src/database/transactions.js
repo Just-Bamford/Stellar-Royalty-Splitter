@@ -11,6 +11,87 @@ import { decryptField } from "../crypto/encryption.js";
 const PAYOUT_AMOUNT_FIELD = "distribution_payouts.amountReceived";
 
 /**
+ * Whitelisted sort columns for transaction history queries.
+ * Maps user-supplied sortBy values to fixed SQL column expressions.
+ * Raw user input is never interpolated into SQL.
+ */
+export const TRANSACTION_SORT_COLUMNS = Object.freeze({
+  date: "t.timestamp",
+  timestamp: "t.timestamp",
+  amount: "t.requestedAmount",
+  type: "t.type",
+  status: "t.status",
+  id: "t.id",
+});
+
+export const ALLOWED_SORT_ORDERS = Object.freeze(["asc", "desc"]);
+export const MAX_DATE_RANGE_MS = 365 * 24 * 60 * 60 * 1000;
+
+/**
+ * Validate and normalize a sortBy/sortOrder pair.
+ * @param {string} [sortBy] - Requested sort column (must be in TRANSACTION_SORT_COLUMNS).
+ * @param {string} [sortOrder] - Requested sort direction ("asc" or "desc").
+ * @returns {{ orderBy: string }} Safe SQL ORDER BY clause.
+ * @throws {Error} When sortBy or sortOrder is not whitelisted.
+ */
+export function resolveTransactionSort(sortBy, sortOrder) {
+  let columnExpr = "t.timestamp";
+  if (sortBy !== undefined && sortBy !== null && sortBy !== "") {
+    if (!Object.prototype.hasOwnProperty.call(TRANSACTION_SORT_COLUMNS, sortBy)) {
+      throw new Error(
+        `Invalid sortBy "${sortBy}". Allowed values: ${Object.keys(TRANSACTION_SORT_COLUMNS).join(", ")}`
+      );
+    }
+    columnExpr = TRANSACTION_SORT_COLUMNS[sortBy];
+  }
+
+  let direction = "DESC";
+  if (sortOrder !== undefined && sortOrder !== null && sortOrder !== "") {
+    const normalized = String(sortOrder).toLowerCase();
+    if (!ALLOWED_SORT_ORDERS.includes(normalized)) {
+      throw new Error(`Invalid sortOrder "${sortOrder}". Allowed values: asc, desc`);
+    }
+    direction = normalized.toUpperCase();
+  }
+
+  // Tie-break on id for deterministic ordering; keep timestamp/id DESC default.
+  if (columnExpr === "t.timestamp") {
+    return { orderBy: `t.timestamp ${direction}, t.id ${direction}` };
+  }
+  return { orderBy: `${columnExpr} ${direction}, t.id DESC` };
+}
+
+/**
+ * Validate date range filters (ISO 8601 strings, endDate >= startDate, range <= 1 year).
+ * @param {object} filters
+ * @throws {Error} When dates are malformed, reversed, or exceed the maximum range.
+ */
+export function validateTransactionDateFilters(filters = {}) {
+  const parse = (value, name) => {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) {
+      throw new Error(
+        `Invalid ${name} "${value}". Expected ISO 8601 format (e.g. 2024-01-01T00:00:00Z).`
+      );
+    }
+    return date;
+  };
+
+  const start = filters.startDate ? parse(filters.startDate, "startDate") : null;
+  const end = filters.endDate ? parse(filters.endDate, "endDate") : null;
+
+  if (start && end) {
+    if (end.getTime() < start.getTime()) {
+      throw new Error("Invalid date range: endDate must be greater than or equal to startDate.");
+    }
+    if (end.getTime() - start.getTime() > MAX_DATE_RANGE_MS) {
+      throw new Error("Invalid date range: range must not exceed 1 year.");
+    }
+  }
+}
+=======
+
+/**
  * Exponential backoff delays in milliseconds for each retry attempt.
  * retry_count 0 -> wait 1m, retry_count 1 -> wait 5m, retry_count 2 -> wait 15m
  */
@@ -130,7 +211,15 @@ export function findPayoutsByAmount(contractId, amountReceived) {
   }));
 }
 
+/**
+ * Count transactions for a contract matching the given filters.
+ * @param {string} contractId
+ * @param {object} [filters] - Optional type, recipient, startDate, endDate filters.
+ * @returns {number} Total matching transaction count.
+ * @throws {Error} When date filters are malformed or out of range.
+ */
 export function getTransactionCount(contractId, filters = {}) {
+  validateTransactionDateFilters(filters);
   const conditions = ["t.contractId = ?"];
   const params = [contractId];
 
@@ -162,7 +251,18 @@ export function getTransactionCount(contractId, filters = {}) {
   return stmt.get(...params).total;
 }
 
+/**
+ * Retrieve paginated transaction history for a contract.
+ * @param {string} contractId
+ * @param {number} [limit=50]
+ * @param {number} [offset=0]
+ * @param {object} [filters] - type, recipient, startDate, endDate, sortBy, sortOrder.
+ * @returns {Array} Transaction rows ordered by the validated sort parameters.
+ * @throws {Error} When date filters or sort parameters are invalid.
+ */
 export function getTransactionHistory(contractId, limit = 50, offset = 0, filters = {}) {
+  validateTransactionDateFilters(filters);
+  const { orderBy } = resolveTransactionSort(filters.sortBy, filters.sortOrder);
   const conditions = ["t.contractId = ?"];
   const params = [contractId];
 
@@ -208,7 +308,7 @@ export function getTransactionHistory(contractId, limit = 50, offset = 0, filter
     LEFT JOIN distribution_payouts dp ON t.id = dp.transactionId
     WHERE ${conditions.join(" AND ")}
     GROUP BY t.id
-    ORDER BY t.timestamp DESC, t.id DESC
+    ORDER BY ${orderBy}
     LIMIT ? OFFSET ?
   `);
 
@@ -225,6 +325,8 @@ export function getTransactionHistory(contractId, limit = 50, offset = 0, filter
  * @returns {{ data: Array, nextCursor: string | null }}
  */
 export function getTransactionHistoryCursor(contractId, limit, cursor, filters = {}) {
+  validateTransactionDateFilters(filters);
+  const { orderBy } = resolveTransactionSort(filters.sortBy, filters.sortOrder);
   const conditions = ["t.contractId = ?"];
   const params = [contractId];
 
@@ -275,7 +377,7 @@ export function getTransactionHistoryCursor(contractId, limit, cursor, filters =
     LEFT JOIN distribution_payouts dp ON t.id = dp.transactionId
     WHERE ${conditions.join(" AND ")}
     GROUP BY t.id
-    ORDER BY t.timestamp DESC, t.id DESC
+    ORDER BY ${orderBy}
     LIMIT ?
   `);
 
