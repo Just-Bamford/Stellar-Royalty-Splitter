@@ -102,7 +102,6 @@ initializeRouter.post(
       // to initialized, and with what collaborator/share configuration.
       logger.info("contract state change: initialize requested", {
         contractId,
-        walletAddress,
         stateBefore: { initialized: alreadyInitialized },
         collaboratorCount: collaborators.length,
       });
@@ -144,10 +143,8 @@ initializeRouter.post(
 
       logger.info("contract state change: initialize XDR built", {
         contractId,
-        walletAddress,
         transactionId,
         stateAfter: { initialized: true, collaboratorCount: collaborators.length },
-        admin: walletAddress,
         timestamp: new Date().toISOString(),
       });
 

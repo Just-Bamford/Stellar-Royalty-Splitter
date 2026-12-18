@@ -134,7 +134,6 @@ kycWebhooksRouter.post(
     logger.info("KYC event received", {
       provider,
       providerSessionId,
-      walletAddress,
       outcome,
       eventId,
     });
@@ -162,14 +161,12 @@ kycWebhooksRouter.post(
       });
 
       logger.info("Contributor verification updated from KYC callback", {
-        walletAddress,
         step,
         status,
         provider,
       });
     } else if (walletAddress) {
       logger.warn("KYC callback contained invalid wallet address format", {
-        walletAddress,
         provider,
       });
     }

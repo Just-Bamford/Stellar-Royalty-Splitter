@@ -62,7 +62,7 @@ export async function sendEventSms(walletAddress, eventType, templateParams = {}
   } catch (err) {
     // Delivery tracking is best-effort; never let a logging failure mask
     // the actual send result.
-    logger.warn("sendEventSms: failed to record delivery status", { walletAddress, error: err.message });
+    logger.warn("sendEventSms: failed to record delivery status", { error: err.message });
   }
 
   return { attempted: true, sent: result.sent, reason: result.reason };

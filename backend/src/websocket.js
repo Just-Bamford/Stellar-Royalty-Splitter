@@ -32,7 +32,7 @@ export function initializeWebSocket(server) {
           }
           clients.get(msg.walletAddress).add(ws);
           ws.send(JSON.stringify({ type: "subscribed", walletAddress: msg.walletAddress }));
-          logger.info("Wallet subscribed to notifications", { walletAddress: msg.walletAddress });
+          logger.info("Wallet subscribed to notifications");
         }
         if (msg.type === "subscribe" && msg.id) {
           // Transaction subscription by ID (supports string IDs like "txn-123")

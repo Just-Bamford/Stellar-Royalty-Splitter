@@ -99,7 +99,6 @@ async function withdrawToKraken(walletAddress, amount, accessToken) {
     const depositAddress = await getDepositAddress("XLM", accessToken);
 
     logger.info("Initiating withdrawal to Kraken", {
-      walletAddress,
       amount,
       depositAddress,
     });

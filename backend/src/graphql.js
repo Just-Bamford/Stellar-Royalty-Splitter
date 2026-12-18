@@ -159,14 +159,14 @@ const resolvers = {
   },
   Mutation: {
     initialize: async (_parent, { contractId, walletAddress }) => {
-      logger.info("GraphQL initialize mutation", { contractId, walletAddress });
+      logger.info("GraphQL initialize mutation", { contractId });
       return {
         success: false,
         error: "GraphQL mutations are read-only in this implementation. Use REST endpoints for mutations.",
       };
     },
     distribute: async (_parent, { contractId, walletAddress, tokenId }) => {
-      logger.info("GraphQL distribute mutation", { contractId, walletAddress, tokenId });
+      logger.info("GraphQL distribute mutation", { contractId, tokenId });
       return {
         success: false,
         error: "GraphQL mutations are read-only in this implementation. Use REST endpoints for mutations.",
@@ -176,7 +176,7 @@ const resolvers = {
   Subscription: {
     distributionUpdates: {
       subscribe: (_parent, { contractId, walletAddress }) => {
-        logger.info("Client subscribed to distribution updates", { contractId, walletAddress });
+        logger.info("Client subscribed to distribution updates", { contractId });
         
         // Filter by contractId or walletAddress
         return pubsub.asyncIterator([
@@ -210,7 +210,7 @@ const resolvers = {
     },
     contractInitialized: {
       subscribe: (_parent, { walletAddress }) => {
-        logger.info("Client subscribed to contract initialization", { walletAddress });
+        logger.info("Client subscribed to contract initialization");
         return pubsub.asyncIterator([SUBSCRIPTION_EVENTS.CONTRACT_INITIALIZED]);
       },
       resolve: (payload, { walletAddress }) => {

@@ -37,7 +37,6 @@ export async function buildAndRecordTransaction({
   logger.info("transaction build started", {
     transactionType,
     contractId,
-    walletAddress,
   });
 
   // Build the transaction XDR (instrumented span for RPC call latency).
@@ -72,7 +71,6 @@ export async function buildAndRecordTransaction({
     logger.info("transaction build succeeded", {
       transactionType,
       contractId,
-      walletAddress,
       transactionId,
       durationMs: Date.now() - startedAt,
     });
@@ -82,7 +80,6 @@ export async function buildAndRecordTransaction({
     logger.warn("transaction build failed", {
       transactionType,
       contractId,
-      walletAddress,
       durationMs: Date.now() - startedAt,
       status: err?.status,
       error: err?.message ?? String(err),

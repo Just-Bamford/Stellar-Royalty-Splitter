@@ -46,7 +46,7 @@ distributeRouter.post(
       // route). There is no submission/confirmation step to log here — this
       // endpoint only returns unsigned XDR for the wallet to sign and submit
       // directly, so the backend never observes the on-chain outcome.
-      logger.info("distribution started", { contractId, walletAddress, tokenId });
+      logger.info("distribution started", { contractId, tokenId });
 
       // Plugin hook: beforeDistribute — runs before XDR is built (#998).
       // Fail-open: errors in plugins are caught inside runHook; this await

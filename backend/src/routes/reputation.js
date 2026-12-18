@@ -242,7 +242,6 @@ reputationRouter.post("/admin/activity", requireAdminToken, async (req, res, nex
     const newScore = calculateTrustScore(walletAddress);
 
     logger.info("Reputation activity recorded", {
-      walletAddress,
       activityType,
       impactScore,
       newScore,

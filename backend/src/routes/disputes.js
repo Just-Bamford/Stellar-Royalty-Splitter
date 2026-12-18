@@ -131,7 +131,6 @@ disputesRouter.post("/", validate(disputeSubmitSchema), async (req, res, next) =
 
     logger.info("Dispute created", {
       ticketId: dispute.ticketId,
-      walletAddress,
       category,
     });
 
@@ -149,7 +148,6 @@ disputesRouter.post("/", validate(disputeSubmitSchema), async (req, res, next) =
       });
     } catch (err) {
       logger.warn("Failed to record reputation activity for dispute", {
-        walletAddress,
         error: err.message,
       });
     }
@@ -278,7 +276,6 @@ disputesRouter.patch(
           });
         } catch (err) {
           logger.warn("Failed to record reputation activity for dispute resolution", {
-            walletAddress: existing.walletAddress,
             error: err.message,
           });
         }

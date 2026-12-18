@@ -612,7 +612,6 @@ salesforceRouter.post("/webhook", (req, res, next) => {
     });
     logger.info("Salesforce contact update applied", {
       contractId: mapping.contractId,
-      address: mapping.address,
       status,
     });
 

@@ -93,7 +93,6 @@ export function addAuditEntry({
     id: result.lastInsertRowid,
     contractId,
     action,
-    user,
     category,
     severity,
   });

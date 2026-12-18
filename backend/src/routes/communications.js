@@ -139,7 +139,6 @@ communicationsRouter.post(
       logger.info("Communication recorded", {
         event: "communication_recorded",
         type: comm.type,
-        walletAddress: comm.walletAddress,
       });
 
       res.status(201).json({ success: true, data: comm });
@@ -268,7 +267,6 @@ communicationsRouter.post(
 
       logger.info("Internal note added", {
         event: "internal_note_added",
-        walletAddress: req.body.walletAddress,
       });
 
       res.status(201).json({ success: true, data: note });

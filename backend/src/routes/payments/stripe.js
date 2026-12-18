@@ -138,7 +138,7 @@ stripeRouter.post("/connect", requireRole("operator"), validate(connectSchema), 
       status: "connected",
     });
 
-    logger.info("Stripe Connect account linked", { walletAddress });
+    logger.info("Stripe Connect account linked");
     return res.status(201).json({ success: true, data: sanitizeAccount(account) });
   } catch (err) {
     next(err);
@@ -202,7 +202,6 @@ stripeRouter.post(
 
       const updated = setStripePayoutExternalId(created.id, payout.stripePayoutId);
       logger.info("Stripe payout created", {
-        walletAddress,
         stripePayoutId: payout.stripePayoutId,
         amountUsdCents,
       });
@@ -274,13 +273,13 @@ stripeRouter.post("/webhook", async (req, res, next) => {
     if (event.type === "payout.paid") {
       payoutRow = updateStripePayoutStatusByStripeId(payoutObject?.id, "completed");
       if (payoutRow) {
-        logger.info("Stripe payout completed", { stripePayoutId: payoutObject.id, walletAddress: payoutRow.walletAddress });
+        logger.info("Stripe payout completed", { stripePayoutId: payoutObject.id });
       }
     } else if (event.type === "payout.failed" || event.type === "payout.canceled") {
       const reason = payoutObject?.failure_message || payoutObject?.failure_code || "unknown";
       payoutRow = updateStripePayoutStatusByStripeId(payoutObject?.id, "failed", { failureReason: reason });
       if (payoutRow) {
-        logger.warn("Stripe payout failed", { stripePayoutId: payoutObject.id, walletAddress: payoutRow.walletAddress, reason });
+        logger.warn("Stripe payout failed", { stripePayoutId: payoutObject.id, reason });
         // Reuse the existing SMS notification dispatch (#927) rather than
         // building a new "notify the user" call site.
         await sendEventSms(payoutRow.walletAddress, "payment_failed", {

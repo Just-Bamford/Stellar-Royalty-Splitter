@@ -105,7 +105,6 @@ export function addDistributionPayout(
     .catch((err) => {
       import("../logger.js").then(({ default: logger }) => {
         logger.warn("Failed to update reputation after payout", {
-          collaboratorAddress,
           error: err.message,
         });
       });
