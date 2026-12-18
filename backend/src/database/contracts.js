@@ -1,4 +1,9 @@
 import { db } from "./core.js";
+import { ROYALTY_TYPES } from "../constants.js";
+
+// Build the CHECK constraint from the single authoritative ROYALTY_TYPES list
+// so the DB constraint and the application-layer validation can never drift.
+const royaltyTypeCheck = ROYALTY_TYPES.map((t) => `'${t}'`).join(",");
 
 // Ensure the contracts table exists.  Called once during the migration chain
 // and also at module import time so tests that bypass initializeDatabase()
@@ -7,7 +12,7 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS contracts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
-    royaltyType TEXT NOT NULL CHECK(royaltyType IN ('fixed','tiered','dynamic')),
+    royaltyType TEXT NOT NULL CHECK(royaltyType IN (${royaltyTypeCheck})),
     createdAt DATETIME DEFAULT CURRENT_TIMESTAMP,
     updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP
   )
