@@ -15,12 +15,30 @@ export function CopyButton({
 }: CopyButtonProps) {
   const [copied, setCopied] = useState(false);
 
+  async function copyText(text: string) {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return;
+    }
+
+    const textarea = document.createElement("textarea");
+    textarea.value = text;
+    textarea.setAttribute("readonly", "");
+    textarea.style.position = "fixed";
+    textarea.style.opacity = "0";
+    document.body.appendChild(textarea);
+    textarea.select();
+    const successful = document.execCommand("copy");
+    document.body.removeChild(textarea);
+    if (!successful) throw new Error("Clipboard copy failed");
+  }
+
   const handleCopy = useCallback(
     async (e: React.MouseEvent) => {
       e.stopPropagation();
       if (!value) return;
       try {
-        await navigator.clipboard.writeText(value);
+        await copyText(value);
         setCopied(true);
         setTimeout(() => setCopied(false), 2000);
       } catch {

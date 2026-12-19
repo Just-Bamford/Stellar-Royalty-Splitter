@@ -768,10 +768,14 @@ export default function App() {
               <div className="contract-input-row">
                 <input
                   ref={contractInputRef}
+                  aria-label="Contract address"
+                  data-testid="contract-address-input"
                   className={`contract-input${contractIdError ? " contract-input--error" : ""}`}
                   placeholder="C..."
                   value={contractId}
                   onChange={(e) => handleContractChange(e.target.value)}
+                  onFocus={(e) => e.currentTarget.select()}
+                  autoComplete="off"
                 />
                 {contractIdValid && (
                   <CopyButton
