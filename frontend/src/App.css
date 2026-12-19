@@ -126,6 +126,8 @@
   color: var(--text-primary);
   background: var(--bg-secondary);
   transition: all var(--transition-base);
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 .contract-input:focus {

@@ -44,6 +44,7 @@ describe("buildErrorPayload", () => {
   test("returns the standard shape with status/code/message/error duplicated", () => {
     const payload = buildErrorPayload(400, "validation_failed", "Bad input");
     expect(payload).toMatchObject({
+      success: false,
       status: 400,
       code: "validation_failed",
       message: "Bad input",
@@ -72,6 +73,21 @@ describe("buildErrorPayload", () => {
     const payload = buildErrorPayload(500, "internal_server_error", err.message);
     expect(payload.stack).toBeUndefined();
     expect(JSON.stringify(payload)).not.toContain("at ");
+  });
+
+  test("converts 500 responses to a generic server_error payload", () => {
+    const payload = buildErrorPayload(
+      500,
+      "database_error",
+      "SQLITE_ERROR: no such column secret\nat /srv/app/src/database.js",
+    );
+    expect(payload).toMatchObject({
+      success: false,
+      code: "server_error",
+      message: "Internal server error",
+      error: "Internal server error",
+    });
+    expect(JSON.stringify(payload)).not.toMatch(/SQLITE|\/srv\/|at /);
   });
 
   test("includes retryable field for retryable errors", () => {
@@ -192,25 +208,26 @@ describe("notFoundHandler + errorHandler — end-to-end response shape (#662)", 
     );
   });
 
-  test("a thrown error with .status/.code is passed through with detail", async () => {
+  test("a thrown error with .status/.code exposes no internal detail", async () => {
     const res = await request(buildApp()).post("/boom-with-status").send({});
     expect(res.status).toBe(503);
     expect(res.body).toEqual(
       expect.objectContaining({
         status: 503,
         code: "service_unavailable",
-        message: "Soroban RPC unavailable",
-        detail: "connect ECONNREFUSED",
+        message: "Service unavailable",
       }),
     );
+    expect(JSON.stringify(res.body)).not.toContain("ECONNREFUSED");
+    expect(res.body.detail).toBeUndefined();
   });
 
   test("an unstructured thrown error falls back to a safe generic 500", async () => {
     const res = await request(buildApp()).post("/boom-generic").send({});
     expect(res.status).toBe(500);
-    expect(res.body.code).toBe("internal_server_error");
-    // The route's own message is surfaced (it's not sensitive here), but no
-    // stack trace or raw error object ever reaches the client.
+    expect(res.body.code).toBe("server_error");
+    expect(res.body.message).toBe("Internal server error");
+    expect(res.body.success).toBe(false);
     expect(res.body.stack).toBeUndefined();
     expect(JSON.stringify(res.body)).not.toMatch(/at Object|at Module/);
   });

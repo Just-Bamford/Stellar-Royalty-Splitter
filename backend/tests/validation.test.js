@@ -13,7 +13,9 @@ import { jest, describe, test, expect } from "@jest/globals";
 // run without the full Stellar SDK. (#1527 — pre-existing broken import)
 await jest.unstable_mockModule("../../shared/stellar-address.js", () => ({
   isValidStellarAccountAddress: (addr) =>
-    typeof addr === "string" && /^G[A-Z2-7]{55}$/.test(addr),
+    typeof addr === "string"
+    && /^G[A-Z2-7]{55}$/.test(addr)
+    && addr !== `G${"A".repeat(55)}`,
 }));
 
 const {
@@ -269,6 +271,32 @@ describe("stellarAddress schema & validateStellarAddress — strict address chec
     expect(result).toBe(false);
     expect(calls.length).toBeGreaterThan(0);
     expect(calls[0].code).toBe(400);
+  });
+
+  test("validateStellarAddress reports empty, short, and long addresses specifically", () => {
+    for (const [address, phrase] of [
+      ["", "required"],
+      ["G123", "too short"],
+      [`G${"A".repeat(56)}`, "too long"],
+    ]) {
+      const calls = [];
+      const res = { status: (code) => ({ json: (body) => { calls.push({ code, body }); } }) };
+      expect(validateStellarAddress(address, res)).toBe(false);
+      expect(calls[0].body.code).toBe("invalid_address");
+      expect(calls[0].body.message).toMatch(new RegExp(phrase, "i"));
+    }
+  });
+
+  test("validateStellarAddress reports invalid characters and wrong prefix", () => {
+    for (const address of [
+      `G${"A".repeat(54)}!`,
+      `C${"A".repeat(55)}`,
+    ]) {
+      const calls = [];
+      const res = { status: (code) => ({ json: (body) => { calls.push({ code, body }); } }) };
+      expect(validateStellarAddress(address, res)).toBe(false);
+      expect(calls[0].body.message).toMatch(/must start with G|invalid characters/i);
+    }
   });
 
   test("validateContractId returns true for a valid C... contract address", () => {

@@ -66,7 +66,7 @@ csvImportRouter.post("/validate", upload.single("file"), (req, res) => {
     const validation = validateCsvRows(rows);
     res.json({ success: true, data: validation });
   } catch (err) {
-    sendError(res, 500, "validation_error", err.message);
+    sendError(res, 500, "server_error", "Internal server error");
   } finally {
     if (req.file) {
       try { fs.unlinkSync(req.file.path); } catch { /* ignore cleanup errors */ }
@@ -99,7 +99,7 @@ csvImportRouter.post("/preview", upload.single("file"), (req, res) => {
       },
     });
   } catch (err) {
-    sendError(res, 500, "preview_error", err.message);
+    sendError(res, 500, "server_error", "Internal server error");
   } finally {
     if (req.file) {
       try { fs.unlinkSync(req.file.path); } catch { /* ignore cleanup errors */ }
@@ -182,7 +182,7 @@ csvImportRouter.post("/import", upload.single("file"), (req, res) => {
       },
     });
   } catch (err) {
-    sendError(res, 500, "import_error", err.message);
+    sendError(res, 500, "server_error", "Internal server error");
   }
 });
 
@@ -191,7 +191,7 @@ csvImportRouter.get("/history/:contractId", (req, res) => {
     const imports = getCsvImportsByContract(req.params.contractId);
     res.json({ success: true, data: imports });
   } catch (err) {
-    sendError(res, 500, "history_error", err.message);
+    sendError(res, 500, "server_error", "Internal server error");
   }
 });
 
@@ -205,7 +205,7 @@ csvImportRouter.get("/results/:importId", (req, res) => {
     const summary = getImportSummary(parseInt(req.params.importId));
     res.json({ success: true, data: { import: importRecord, results, summary } });
   } catch (err) {
-    sendError(res, 500, "results_error", err.message);
+    sendError(res, 500, "server_error", "Internal server error");
   }
 });
 

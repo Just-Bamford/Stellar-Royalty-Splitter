@@ -100,6 +100,7 @@ export default function CollaboratorTable({ contractId, refreshKey }: Props) {
   const [sort, setSort] = useState<SortKey>("share");
   const [copied, setCopied] = useState<string | null>(null);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [showMobileFilters, setShowMobileFilters] = useState(false);
 
   // ── debounced search ────────────────────────────────────────────────────────────
   const [searchInput, setSearchInput] = useState("");
@@ -403,6 +404,56 @@ export default function CollaboratorTable({ contractId, refreshKey }: Props) {
         )}
       </div>
 
+      <button
+        type="button"
+        className="collab-mobile-filter-trigger"
+        aria-expanded={showMobileFilters}
+        aria-haspopup="dialog"
+        onClick={() => setShowMobileFilters(true)}
+      >
+        Filters
+      </button>
+
+      {showMobileFilters && (
+        <div className="collab-mobile-filter-modal" role="dialog" aria-modal="true" aria-label="Collaborator filters">
+          <div className="collab-mobile-filter-content">
+            <div className="collab-mobile-filter-header">
+              <strong>Filter collaborators</strong>
+              <button type="button" aria-label="Close filters" onClick={() => setShowMobileFilters(false)}>×</button>
+            </div>
+            <label>
+              Share
+              <select
+                value={filters.shareRange}
+                onChange={(e) => setFilters((prev) => ({ ...prev, shareRange: e.target.value as ShareRange }))}
+              >
+                <option value="all">All shares</option>
+                <option value="gt10">&gt; 10%</option>
+                <option value="r5to10">5% - 10%</option>
+                <option value="r1to5">1% - 5%</option>
+                <option value="lt1">&lt; 1%</option>
+              </select>
+            </label>
+            <label>
+              Status
+              <select
+                value={filters.paymentStatus}
+                disabled={paymentData === null}
+                onChange={(e) => setFilters((prev) => ({ ...prev, paymentStatus: e.target.value as PaymentStatus }))}
+              >
+                <option value="all">All statuses</option>
+                <option value="paid">Paid</option>
+                <option value="unpaid">Unpaid</option>
+              </select>
+            </label>
+            <div className="collab-mobile-filter-actions">
+              <button type="button" className="collab-clear-filters" onClick={clearAllFilters}>Reset</button>
+              <button type="button" className="collab-mobile-filter-apply" onClick={() => setShowMobileFilters(false)}>Apply</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ÔöÇÔöÇ Filter bar ÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇ */}
       <div className="collab-filter-bar">
         <div className="collab-filter-group">
@@ -583,7 +634,9 @@ export default function CollaboratorTable({ contractId, refreshKey }: Props) {
           </button>
         </div>
       ) : (
-        <table>
+        <div className="collab-table-scroll" role="region" aria-label="Scrollable collaborator table">
+          <span className="table-scroll-indicator" aria-hidden="true">‹ Scroll horizontally ›</span>
+          <table>
           <thead>
             <tr>
               <th>Address</th>
@@ -617,7 +670,7 @@ export default function CollaboratorTable({ contractId, refreshKey }: Props) {
                       <span
                         className="collab-name-display"
                         onClick={() => startEditing(c.address)}
-                        title="Click to add a name"
+                        title={names.has(c.address) ? names.get(c.address) : c.address}
                         role="button"
                         tabIndex={0}
                         onKeyDown={(e) => {
@@ -662,7 +715,8 @@ export default function CollaboratorTable({ contractId, refreshKey }: Props) {
               );
             })}
           </tbody>
-        </table>
+          </table>
+        </div>
       )}
     </div>
   );

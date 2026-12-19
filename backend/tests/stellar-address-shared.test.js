@@ -13,6 +13,13 @@ describe("shared Stellar account address validation", () => {
 
   test("rejects a regex-shaped address with an invalid checksum", () => {
     expect(isValidStellarAccountAddress(`G${"A".repeat(55)}`)).toBe(false);
+    expect(getStellarAccountAddressError(`G${"A".repeat(55)}`)).toMatch(/invalid checksum/i);
+  });
+
+  test("reports address length and character errors specifically", () => {
+    expect(getStellarAccountAddressError("G123")).toMatch(/too short/i);
+    expect(getStellarAccountAddressError(`G${"A".repeat(56)}`)).toMatch(/too long/i);
+    expect(getStellarAccountAddressError(`G${"A".repeat(54)}!`)).toMatch(/invalid characters/i);
   });
 
   test("rejects contract addresses for account fields", () => {

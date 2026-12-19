@@ -2,6 +2,7 @@ import express from 'express';
 import { crossChainRouter } from '../services/cross-chain-router.js';import { thorchainIntegration } from '../services/thorchain-integration.js';
 import { stargateIntegration } from '../services/stargate-integration.js';
 import logger from '../logger.js';
+import { sendError } from '../error-response.js';
 
 const router = express.Router();
 
@@ -69,7 +70,7 @@ router.post('/execute', asyncHandler(async (req, res) => {
     res.json({ route: routeResult, execution: result });
   } catch (err) {
     logger.error('Execution request failed', { error: err.message });
-    res.status(500).json({ error: err.message });
+    sendError(res, 500, "server_error", "Internal server error");
   }
 }));
 

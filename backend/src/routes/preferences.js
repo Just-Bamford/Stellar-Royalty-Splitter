@@ -11,7 +11,7 @@
 
 import { Router } from "express";
 import { z } from "zod";
-import { stellarAddress } from "../validation.js";
+import { stellarAddress, validateStellarAddress } from "../validation.js";
 import { sendError, sendValidationError } from "../error-response.js";
 import {
   getPaymentPreference,
@@ -45,14 +45,7 @@ preferencesRouter.get("/payment", (req, res) => {
     );
   }
 
-  if (!/^G[A-Z2-7]{55}$/.test(walletAddress)) {
-    return sendError(
-      res,
-      400,
-      "invalid_stellar_address",
-      "Invalid Stellar address format"
-    );
-  }
+  if (!validateStellarAddress(walletAddress, res)) return;
 
   const preference = getPaymentPreference(walletAddress);
 

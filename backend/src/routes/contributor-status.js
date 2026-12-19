@@ -20,32 +20,21 @@ import {
   setContributorStatus,
 } from "../database/contributor-status.js";
 import { addAuditLog } from "../database/index.js";
-import { validateContractIdMiddleware } from "../validation.js";
-import { sendError } from "../error-response.js";
+import { stellarAddress, validateContractIdMiddleware, validateStellarAddress } from "../validation.js";
 import { requireRole } from "../middleware/rbac.js";
 import { validate } from "../validation.js";
 import logger from "../logger.js";
 
 export const contributorStatusRouter = Router();
 
-const stellarAddressRe = /^G[A-Z2-7]{55}$/;
-
 function validateAddress(address, res) {
-  if (!stellarAddressRe.test(address)) {
-    sendError(res, 400, "invalid_stellar_address", "Invalid Stellar address format");
-    return false;
-  }
-  return true;
+  return validateStellarAddress(address, res);
 }
 
 const setStatusSchema = z.object({
   status: z.enum(["active", "suspended", "deactivated"]),
   reason: z.string().max(500).optional().nullable(),
-  updatedBy: z
-    .string()
-    .regex(stellarAddressRe, "Invalid Stellar address")
-    .optional()
-    .nullable(),
+  updatedBy: stellarAddress.optional().nullable(),
 });
 
 /**
