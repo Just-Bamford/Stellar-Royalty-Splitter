@@ -127,6 +127,7 @@ export function NotificationCenter() {
   const [filter, setFilter] = useState<FilterType>("all");
   const [sortOrder, setSortOrder] = useState<SortOrder>("newest");
   const [searchQuery, setSearchQuery] = useState("");
+  const [showMobileFilters, setShowMobileFilters] = useState(false);
 
   const visibleNotifications = filter === "archived" ? archivedNotifications : notifications;
 
@@ -212,6 +213,15 @@ export function NotificationCenter() {
       </div>
 
       <div className="notification-center-controls">
+        <button
+          type="button"
+          className="notification-mobile-filter-trigger"
+          aria-haspopup="dialog"
+          aria-expanded={showMobileFilters}
+          onClick={() => setShowMobileFilters(true)}
+        >
+          Filters
+        </button>
         <label>
           Filter
           <select
@@ -239,6 +249,35 @@ export function NotificationCenter() {
           </select>
         </label>
       </div>
+
+      {showMobileFilters && (
+        <div className="notification-mobile-filter-modal" role="dialog" aria-modal="true" aria-label="Notification filters">
+          <div className="notification-mobile-filter-content">
+            <div className="notification-mobile-filter-header">
+              <strong>Filter notifications</strong>
+              <button type="button" aria-label="Close filters" onClick={() => setShowMobileFilters(false)}>×</button>
+            </div>
+            <label>
+              Filter
+              <select value={filter} onChange={(event) => setFilter(event.target.value as FilterType)}>
+                {ALL_FILTERS.map((option) => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Sort
+              <select value={sortOrder} onChange={(event) => setSortOrder(event.target.value as SortOrder)}>
+                <option value="newest">Newest</option>
+                <option value="oldest">Oldest</option>
+              </select>
+            </label>
+            <button type="button" className="notification-mobile-filter-apply" onClick={() => setShowMobileFilters(false)}>
+              Apply
+            </button>
+          </div>
+        </div>
+      )}
 
       {filteredNotifications.length === 0 ? (
         <div className="notification-empty">
@@ -269,7 +308,7 @@ export function NotificationCenter() {
 
                     <div className="notification-center-content">
                       <div className="notification-center-title">
-                        <strong>{notification.title}</strong>
+                        <strong title={notification.title}>{notification.title}</strong>
 
                         {!notification.read && (
                           <span className="notification-unread-badge">
@@ -278,7 +317,7 @@ export function NotificationCenter() {
                         )}
                       </div>
 
-                      <p>{notification.message}</p>
+                      <p title={notification.message}>{notification.message}</p>
 
                       {notification.data && (
                         <pre className="notification-data">

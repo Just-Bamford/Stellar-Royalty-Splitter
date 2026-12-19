@@ -346,7 +346,11 @@ export const TransactionHistory: React.FC<TransactionHistoryProps> = ({
       </div>
 
       {showFilterPanel && (
-        <div className="filter-panel" role="search" aria-label="Filter transactions">
+        <div className="filter-panel" role="dialog" aria-modal="true" aria-label="Filter transactions">
+          <div className="filter-panel-header">
+            <strong>Filter transactions</strong>
+            <button type="button" aria-label="Close filters" onClick={() => setShowFilterPanel(false)}>×</button>
+          </div>
           <div className="filter-controls">
             <label className="filter-label">
               Recipient address
@@ -558,7 +562,8 @@ export const TransactionHistory: React.FC<TransactionHistoryProps> = ({
 
       {transactions.length > 0 && displayedTransactions.length > 0 && (
         <>
-          <div className="transactions-table">
+          <div className="transactions-table" role="region" aria-label="Scrollable transaction table">
+            <span className="table-scroll-indicator" aria-hidden="true">‹ Scroll horizontally ›</span>
             <table>
               <thead>
                 <tr>
@@ -584,7 +589,7 @@ export const TransactionHistory: React.FC<TransactionHistoryProps> = ({
                       </span>
                       <span className="tx-type">{getTypeLabel(tx.type)}</span>
                     </td>
-                    <td title={tx.initiatorAddress}>{truncateAddress(tx.initiatorAddress)}</td>
+                    <td className="truncated-cell" title={tx.initiatorAddress}>{truncateAddress(tx.initiatorAddress)}</td>
                     <td>{tx.requestedAmount ? formatNumber(tx.requestedAmount) : "—"}</td>
                     <td
                       className="tx-hash-cell"
