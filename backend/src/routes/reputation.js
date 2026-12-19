@@ -13,6 +13,7 @@
  */
 
 import { Router } from "express";
+import { validateStellarAddress } from "../validation.js";
 import logger from "../logger.js";
 import { sendError } from "../error-response.js";
 import { parsePagination } from "../validation.js";
@@ -33,10 +34,6 @@ export const reputationRouter = Router();
 
 // ─── Validation helpers ───────────────────────────────────────────────────────
 
-function validateStellarAddress(address) {
-  return /^G[A-Z2-7]{55}$/.test(address);
-}
-
 function validateReputationTier(tier) {
   return ['newcomer', 'bronze', 'silver', 'gold', 'platinum'].includes(tier);
 }
@@ -47,9 +44,7 @@ reputationRouter.get("/:walletAddress", (req, res, next) => {
   try {
     const { walletAddress } = req.params;
 
-    if (!validateStellarAddress(walletAddress)) {
-      return sendError(res, 400, "invalid_stellar_address", "Invalid Stellar address format");
-    }
+    if (!validateStellarAddress(walletAddress, res)) return;
 
     const cKey = cacheKey("reputation:details", walletAddress);
     const cached = cacheGet(cKey);
@@ -192,9 +187,7 @@ reputationRouter.post("/admin/activity", requireAdminBearerToken, async (req, re
   try {
     const { walletAddress, activityType, impactScore, details } = req.body;
 
-    if (!walletAddress || !validateStellarAddress(walletAddress)) {
-      return sendError(res, 400, "invalid_wallet_address", "Valid walletAddress is required");
-    }
+    if (!validateStellarAddress(walletAddress, res)) return;
 
     const validActivityTypes = [
       'dispute_opened',

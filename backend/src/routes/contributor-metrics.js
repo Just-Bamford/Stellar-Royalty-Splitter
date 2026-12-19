@@ -17,7 +17,7 @@
 
 import { Router } from "express";
 import { z } from "zod";
-import { contractAddress } from "../validation.js";
+import { contractAddress, validateStellarAddress } from "../validation.js";
 import { sendError, sendValidationError } from "../error-response.js";
 import {
   getOrComputeMetrics,
@@ -39,9 +39,7 @@ const profileQuerySchema = z.object({
 contributorMetricsRouter.get("/:walletAddress", (req, res) => {
   const { walletAddress } = req.params;
 
-  if (!/^G[A-Z2-7]{55}$/.test(walletAddress)) {
-    return sendError(res, 400, "invalid_stellar_address", "Invalid Stellar address format");
-  }
+  if (!validateStellarAddress(walletAddress, res)) return;
 
   const queryResult = profileQuerySchema.safeParse(req.query);
   if (!queryResult.success) {
@@ -65,9 +63,7 @@ contributorMetricsRouter.get("/:walletAddress", (req, res) => {
 contributorMetricsRouter.post("/:walletAddress/refresh", (req, res) => {
   const { walletAddress } = req.params;
 
-  if (!/^G[A-Z2-7]{55}$/.test(walletAddress)) {
-    return sendError(res, 400, "invalid_stellar_address", "Invalid Stellar address format");
-  }
+  if (!validateStellarAddress(walletAddress, res)) return;
 
   const metrics = recomputeMetrics(walletAddress);
 

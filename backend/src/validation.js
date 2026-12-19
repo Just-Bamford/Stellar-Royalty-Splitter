@@ -10,9 +10,28 @@ export const MAX_NFT_ID_LENGTH = 256; // raised to 256 in a later migration
 export const MAX_BODY_BYTES = 8_192; // 8 KB hard cap on any JSON request body
 export const MAX_SALE_PRICE = 9_007_199_254_740_991; // Number.MAX_SAFE_INTEGER
 
+function getStellarAddressError(address) {
+  if (address === null || address === undefined) return "Stellar address is required";
+  if (typeof address !== "string") return "Stellar address must be a string";
+  if (address.length === 0) return "Stellar address is required";
+  if (address.length < 56) return `Stellar address is too short (got ${address.length}, expected 56)`;
+  if (address.length > 56) return `Stellar address is too long (got ${address.length}, expected 56)`;
+  if (!address.startsWith("G")) return "Stellar address must start with G";
+  if (!/^G[A-Z2-7]{55}$/.test(address)) {
+    return "Stellar address contains invalid characters (only A-Z and digits 2-7 are allowed)";
+  }
+  if (!isValidStellarAccountAddress(address)) return "Stellar address has an invalid checksum";
+  return null;
+}
+
 export const stellarAddress = z
   .string("Validation failed: walletAddress must be a string")
-  .refine(isValidStellarAccountAddress, "Validation failed: Invalid Stellar address");
+  .superRefine((address, ctx) => {
+    const error = getStellarAddressError(address);
+    if (error) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Validation failed: Invalid Stellar address: ${error}` });
+    }
+  });
 
 export function isValidStellarAddress(addr) {
   return isValidStellarAccountAddress(addr);
@@ -460,8 +479,9 @@ export function validateContractId(contractId, res) {
  * Returns true if valid, otherwise sends a 400 and returns false.
  */
 export function validateStellarAddress(address, res) {
-  if (typeof address !== "string" || !isValidStellarAccountAddress(address)) {
-    sendError(res, 400, "invalid_stellar_address", "Invalid Stellar address format");
+  const error = getStellarAddressError(address);
+  if (error) {
+    sendError(res, 400, "invalid_address", error);
     return false;
   }
   return true;
