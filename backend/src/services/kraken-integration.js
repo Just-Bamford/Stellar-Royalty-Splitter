@@ -86,7 +86,7 @@ async function getDepositAddress(asset = "XLM", accessToken) {
       throw new Error("No deposit address found");
     }
 
-    logger.info("Kraken deposit address retrieved", { asset, address });
+    logger.info("Kraken deposit address retrieved", { asset });
     return address;
   } catch (error) {
     logger.error("Failed to get Kraken deposit address", { error: error.message });
@@ -100,7 +100,6 @@ async function withdrawToKraken(walletAddress, amount, accessToken) {
 
     logger.info("Initiating withdrawal to Kraken", {
       amount,
-      depositAddress,
     });
 
     return {

@@ -152,9 +152,9 @@ async function fetchLensProfile(address) {
     };
   } catch (err) {
     if (err?.name === "AbortError") {
-      logger.warn("Lens API request timed out", { address, timeoutMs: FETCH_TIMEOUT_MS });
+      logger.warn("Lens API request timed out", { timeoutMs: FETCH_TIMEOUT_MS });
     } else {
-      logger.warn("Lens API fetch error", { address, error: err?.message });
+      logger.warn("Lens API fetch error", { error: err?.message });
     }
     return null;
   } finally {

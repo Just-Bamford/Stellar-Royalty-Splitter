@@ -175,7 +175,7 @@ export async function executeProposal(proposalId, executorAddress) {
     // Implementation needed: Integrate with Stellar SDK to execute the approved action
     // This would translate proposal choices into contract invocations
 
-    logger.info("Proposal execution queued", { proposalId, executorAddress });
+    logger.info("Proposal execution queued", { proposalId });
 
     return { success: true, proposalId, status: "pending" };
   } catch (error) {
@@ -218,7 +218,7 @@ export function recordVote(proposalId, voterAddress, choice, votingPower) {
     stmt.run(proposalId, voterAddress, choice, votingPower, new Date().toISOString());
     countWrite();
 
-    logger.info("Vote recorded", { proposalId, voterAddress, choice, votingPower });
+    logger.info("Vote recorded", { proposalId, choice, votingPower });
   } catch (error) {
     logger.error("Failed to record vote", { proposalId, voterAddress, error: error.message });
   }

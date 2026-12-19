@@ -251,7 +251,7 @@ class ContractVersioningService {
         assigned_at = excluded.assigned_at
     `).run(contractBaseId, userAddress, assignedVersion, reason, assignedAt);
 
-    logger.info(`Routed user ${userAddress.slice(0, 8)}... to version ${assignedVersion} (${reason})`);
+    logger.info(`Routed user to version ${assignedVersion} (${reason})`);
 
     return assignedVersion;
   }

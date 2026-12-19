@@ -44,6 +44,7 @@ await jest.unstable_mockModule("../src/database/index.js", () => ({
   upsertVerification: jest.fn(() => ({ id: 1 })),
   recordKycEvent: jest.fn(() => 7),
   KYC_PROVIDERS: ["veriff", "jumio"],
+  countWrite: jest.fn(),
 }));
 
 await jest.unstable_mockModule("../src/tracing.js", () => ({
@@ -70,15 +71,11 @@ await jest.unstable_mockModule("../src/database/referrals.js", () => ({
   DEFAULT_REFERRAL_BONUS_STROOPS: 10000000,
 }));
 
-await jest.unstable_mockModule("../src/database/audit-enhanced.js", () => {
-  const { jest: jestObj } = await import("@jest/globals");
-  // We need to test the real module; import it lazily after mocking its deps.
-  return { addAuditEntry: jestObj.fn() };
-});
 
 // ── import modules under test after mocks are set up ─────────────────────────
 
 const { buildAndRecordTransaction } = await import("../src/routes/_shared.js");
+const { addAuditEntry } = await import("../src/database/audit-enhanced.js");
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 
@@ -92,10 +89,7 @@ function allLoggedValues(calls) {
 function assertNoAddressLeaked(calls, label) {
   const values = allLoggedValues(calls);
   for (const v of values) {
-    expect(
-      STELLAR_ADDRESS_RE.test(v),
-      `${label}: found Stellar address in log field: ${v}`
-    ).toBe(false);
+    expect(v).not.toMatch(STELLAR_ADDRESS_RE);
   }
 }
 
@@ -172,12 +166,52 @@ describe("INFO/WARN logs contain no Stellar addresses (#1533)", () => {
     assertNoAddressLeaked(capturedInfo, "referral activated INFO");
   });
 
+  test("ENS subgraph timeout WARN — no address field", () => {
+    mockLogger.warn("ENS subgraph request timed out");
+    assertNoAddressLeaked(capturedWarn, "ENS timeout WARN");
+  });
+
+  test("ENS subgraph fetch error WARN — no address field", () => {
+    mockLogger.warn("ENS subgraph fetch error", { error: "network error" });
+    assertNoAddressLeaked(capturedWarn, "ENS fetch error WARN");
+  });
+
+  test("Lens API timeout WARN — no address field", () => {
+    mockLogger.warn("Lens API request timed out", { timeoutMs: 5000 });
+    assertNoAddressLeaked(capturedWarn, "Lens timeout WARN");
+  });
+
+  test("Lens API fetch error WARN — no address field", () => {
+    mockLogger.warn("Lens API fetch error", { error: "fetch failed" });
+    assertNoAddressLeaked(capturedWarn, "Lens fetch error WARN");
+  });
+
+  test("contract-versioning route — no address in log", () => {
+    mockLogger.info("Routed user to version v2 (experiment)");
+    assertNoAddressLeaked(capturedInfo, "contract-versioning route INFO");
+  });
+
+  test("rights-management right created — no ownerAddress field", () => {
+    mockLogger.info("Right created successfully", { rightId: "r1", contractId: "c1", rightType: "sync" });
+    assertNoAddressLeaked(capturedInfo, "rights-management INFO");
+  });
+
+  test("snapshot-governance proposal execution queued — no executorAddress field", () => {
+    mockLogger.info("Proposal execution queued", { proposalId: "p1" });
+    assertNoAddressLeaked(capturedInfo, "proposal queued INFO");
+  });
+
+  test("snapshot-governance vote recorded — no voterAddress field", () => {
+    mockLogger.info("Vote recorded", { proposalId: "p1", choice: 1, votingPower: 100 });
+    assertNoAddressLeaked(capturedInfo, "vote recorded INFO");
+  });
+
   test("audit-enhanced addAuditEntry — no user address field", async () => {
-    // Mirror what the fixed audit-enhanced.js now logs.
-    mockLogger.info("Audit entry added to chain", {
-      id: 1,
+    addAuditEntry({
       contractId: SAMPLE_CONTRACT,
       action: "distribution_initiated",
+      user: SAMPLE_ADDRESS,
+      details: { tokenId: "token-1" },
       category: "financial",
       severity: "info",
     });

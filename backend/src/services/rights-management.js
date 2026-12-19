@@ -146,7 +146,7 @@ export function createRight({
     reason: "Initial right creation",
   });
 
-  logger.info("Right created successfully", { rightId: right.id, contractId, rightType, ownerAddress });
+  logger.info("Right created successfully", { rightId: right.id, contractId, rightType });
   return right;
 }
 
