@@ -28,12 +28,16 @@ export function buildErrorPayload(status, code, message, extra = {}) {
   const normalizedCode = normalizeErrorCode(status, code);
   const retryable = retryableErrorCodes[normalizedCode] || false;
   const retryAfter = retryable ? (status === 429 ? 60 : 5) : null; // Default retry after hints
+  const isServerError = status >= 500 && status !== 503;
+  const safeCode = isServerError ? "server_error" : normalizedCode;
+  const safeMessage = isServerError ? "Internal server error" : message;
   
   return {
+    success: false,
     status,
-    code: normalizedCode,
-    message,
-    error: message,
+    code: safeCode,
+    message: safeMessage,
+    error: safeMessage,
     retryable,
     retryAfter,
     ...extra,
@@ -42,6 +46,21 @@ export function buildErrorPayload(status, code, message, extra = {}) {
 
 export function sendError(res, status, code, message, extra = {}) {
   return res.status(status).json(buildErrorPayload(status, code, message, extra));
+}
+
+export function errorResponse(code, message, status) {
+  const inferredStatus = typeof status === "number"
+    ? status
+    : ["validation_failed", "invalid_input", "bad_request"].includes(code)
+      ? 400
+      : code === "not_found"
+        ? 404
+        : code === "forbidden"
+          ? 403
+          : code === "unauthorized"
+            ? 401
+            : 500;
+  return buildErrorPayload(inferredStatus, code, message);
 }
 
 export function sendValidationError(res, issues) {
@@ -56,7 +75,7 @@ export function sendValidationError(res, issues) {
  * HTML 404 page (#662).
  */
 export function notFoundHandler(req, res) {
-  return sendError(res, 404, "not_found", `No route matches ${req.method} ${req.originalUrl}`);
+  return sendError(res, 404, "not_found", "Resource not found");
 }
 
 /**
@@ -69,18 +88,28 @@ export function errorHandler(err, _req, res, _next) {
   if (err.type === "entity.too.large") {
     return sendError(res, 413, "payload_too_large", "Payload too large");
   }
-  logger.error(err);
+  logger.error("Unhandled request error", {
+    errorName: err?.name,
+    errorCode: err?.code,
+  });
 
-  // Structured errors thrown by stellar.js (Soroban / RPC errors)
-  if (err.status && err.code) {
-    return sendError(res, err.status, err.code, err.message ?? "Error", {
-      detail: err.detail,
-    });
+  if (err.status && Number.isInteger(err.status) && err.status >= 400 && err.status < 500) {
+    const publicCode = typeof err.code === "string" ? err.code : undefined;
+    const publicMessage = err.status === 404
+      ? "Resource not found"
+      : err.status === 400
+        ? "Invalid input"
+        : err.status === 401
+          ? "Authentication required"
+          : err.status === 403
+            ? "Access denied"
+            : "Request failed";
+    return sendError(res, err.status, publicCode, publicMessage);
   }
 
-  if (err.status) {
-    return sendError(res, err.status, undefined, err.message ?? "Error");
+  if (err.status === 503) {
+    return sendError(res, 503, "service_unavailable", "Service unavailable");
   }
 
-  return sendError(res, 500, "internal_server_error", err.message ?? "Internal server error");
+  return sendError(res, 500, "server_error", "Internal server error");
 }

@@ -13,6 +13,7 @@
  */
 
 import crypto from "crypto";
+import { sendError } from "../error-response.js";
 import logger from "../logger.js";
 import { dedupMetrics } from "../idempotency.js";
 
@@ -72,8 +73,8 @@ export function dedupMiddleware() {
         .then(({ status, body: cachedBody }) => {
           res.status(status).json(cachedBody);
         })
-        .catch((err) => {
-          res.status(500).json({ error: err.message ?? "Upstream request failed" });
+        .catch((_err) => {
+          sendError(res, 500, "server_error", "Internal server error");
         });
 
       return; // do NOT call next()
