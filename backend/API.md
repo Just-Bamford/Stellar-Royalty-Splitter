@@ -68,6 +68,33 @@ Any status without a listed code above falls back to `error` via
 for statuses not yet given a specific code and should be treated as a gap to
 fill, not a stable code to depend on.
 
+## Timestamps and time zones (#1606)
+
+- **Everything is UTC.** The server stores timestamps in UTC. `CURRENT_TIMESTAMP`
+  columns hold `YYYY-MM-DD HH:MM:SS` in UTC, and application-written columns such
+  as `releasedAt`, `startTime` and `blockTime` hold ISO 8601 with a `Z` suffix.
+- **Responses carry the zone.** Every JSON response returns timestamps as ISO 8601
+  UTC, for example `"createdAt": "2024-01-01T12:00:00.000Z"`. Fields named like a
+  timestamp (`timestamp`, `*At`, `*_at`, `*Time`, `*Date`) that hold a zoneless
+  value are rewritten to this form before sending.
+- **Inputs.** Timestamps with an explicit offset (`2024-01-01T09:00:00-05:00`) are
+  converted to UTC. Timestamps without one are treated as UTC, never as server-local
+  time. A date-only value (`2024-01-01`) means midnight UTC. `startDate` and
+  `endDate` filters accept any of these forms.
+- **Vesting and schedules** are calculated in UTC epoch time. Cliff and vesting
+  ends are exact UTC instants, and schedule `hourOfDay` is a UTC hour.
+- **Display.** Clients convert to the viewer's own time zone only when rendering.
+
+## Concurrency guarantees (#1608)
+
+| Operation | Guarantee | Conflict response |
+| --- | --- | --- |
+| Distribution payouts | One payout per `(transactionId, collaboratorAddress)`, enforced by a UNIQUE index. Replays are no-ops. | — |
+| `POST /api/v1/transaction/confirm/:txHash` | `pending → confirmed/failed` is a single compare-and-set. Only the winning request fires webhooks and broadcasts. | `409 conflict` |
+| Linking a `transactionId` to a hash | Allowed only while the transaction is pending and unlinked, or already linked to the same hash. | `409 conflict` |
+| `POST /api/v1/vesting/:scheduleId/release` | The releasable check and the write run in one IMMEDIATE transaction. A `txHash` releases at most once. | `409 conflict` |
+| Payment schedule runs | Each due run is claimed atomically, so it triggers once even with several workers. | — (skipped) |
+
 ## Request Complexity Budgeting (#892)
 
 To prevent resource exhaustion from deeply nested structures, giant arrays, or excessive key-value pairs that remain below raw byte-size limits, incoming request bodies are scored using a deterministic complexity algorithm before expensive downstream parsing, schema validations, or cryptographic verification occur.

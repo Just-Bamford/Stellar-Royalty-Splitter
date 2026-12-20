@@ -1,0 +1,11 @@
+{
+  "$comment": "Performance budgets (#1609). good/poor are the Core Web Vitals thresholds used to rate real-user samples; ciMax is the lab limit enforced by `npm run test:perf` in CI. Units: milliseconds, except CLS (unitless).",
+  "LCP": { "good": 2500, "poor": 4000, "ciMax": 3000 },
+  "FID": { "good": 100, "poor": 300, "ciMax": 100 },
+  "CLS": { "good": 0.1, "poor": 0.25, "ciMax": 0.1 },
+  "INP": { "good": 200, "poor": 500, "ciMax": 500 },
+  "FCP": { "good": 1800, "poor": 3000, "ciMax": 3000 },
+  "TTFB": { "good": 800, "poor": 1800, "ciMax": 1800 },
+  "PAGE_LOAD": { "good": 3000, "poor": 6000, "ciMax": 5000 },
+  "RENDER": { "good": 16, "poor": 50, "ciMax": 50 }
+}

@@ -263,6 +263,14 @@ router.post("/vesting/:scheduleId/release", attachRole, requireRole("operator"),
     });
   } catch (err) {
     logger.error("Failed to release vested tokens", { error: err.message });
+    // #1608: a release that lost a race, repeats a txHash or targets an
+    // inactive schedule is a conflict, not a server error.
+    if (["concurrent_release", "duplicate_release", "schedule_inactive"].includes(err.code)) {
+      return sendError(res, 409, "conflict", err.message);
+    }
+    if (err.code === "invalid_amount") {
+      return sendError(res, 400, "invalid_request", err.message);
+    }
     if (err.message.includes("Cannot release") || err.message.includes("not found")) {
       return sendError(res, 400, "invalid_request", err.message);
     }

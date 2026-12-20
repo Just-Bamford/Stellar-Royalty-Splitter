@@ -60,6 +60,43 @@ const httpRequestDuration = new client.Histogram({
   registers: [register],
 });
 
+// Real-user performance metrics reported by the frontend (#1609).
+const frontendWebVitalMs = new client.Histogram({
+  name: "frontend_web_vital_milliseconds",
+  help: "Frontend timing metrics from real users (LCP, FID, INP, FCP, TTFB, page load, slow renders)",
+  labelNames: ["metric", "rating", "route", "component"],
+  buckets: [16, 50, 100, 200, 300, 500, 800, 1000, 1800, 2500, 3000, 4000, 6000, 10000],
+  registers: [register],
+});
+
+const frontendCls = new client.Histogram({
+  name: "frontend_cumulative_layout_shift",
+  help: "Frontend Cumulative Layout Shift from real users",
+  labelNames: ["rating", "route"],
+  buckets: [0.01, 0.05, 0.1, 0.15, 0.25, 0.5, 1],
+  registers: [register],
+});
+
+const frontendPoorVitals = new client.Counter({
+  name: "frontend_web_vitals_poor_total",
+  help: "Frontend metric samples rated poor against the performance budget",
+  labelNames: ["metric", "route"],
+  registers: [register],
+});
+
+/**
+ * Records one validated frontend performance sample (#1609).
+ * @param {{ name: string, value: number, rating: string, route: string, component?: string }} sample
+ */
+export function recordWebVital({ name, value, rating, route, component = "" }) {
+  if (name === "CLS") {
+    frontendCls.observe({ rating, route }, value);
+  } else {
+    frontendWebVitalMs.observe({ metric: name, rating, route, component }, value);
+  }
+  if (rating === "poor") frontendPoorVitals.inc({ metric: name, route });
+}
+
 // Counter for function invocations
 const contractFunctionDuration = new client.Histogram({
   name: "stellar_contract_function_duration_seconds",

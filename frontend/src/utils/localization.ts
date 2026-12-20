@@ -1,4 +1,5 @@
 import type { SupportedLanguage } from "../i18n/languages";
+import { parseUtcTimestamp } from "./time";
 
 export type DisplayCurrency = string;
 
@@ -43,5 +44,8 @@ export function formatCurrency(value: number, currency: DisplayCurrency, languag
 }
 
 export function formatDateTime(value: Date | number | string, language: string, options?: Intl.DateTimeFormatOptions): string {
-  return new Intl.DateTimeFormat(getLocale(language), options).format(value instanceof Date ? value : new Date(value));
+  // Timestamps without an offset are UTC (#1606); Intl renders them in the
+  // viewer's own time zone.
+  const date = value instanceof Date ? value : parseUtcTimestamp(value) ?? new Date(value);
+  return new Intl.DateTimeFormat(getLocale(language), options).format(date);
 }

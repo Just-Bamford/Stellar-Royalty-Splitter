@@ -9,7 +9,16 @@
  *   biweekly - every 14 days from anchorDate, at hourOfDay UTC
  *   weekly   - day-of-week (0=Sun…6=Sat), at hourOfDay UTC
  *   custom   - every intervalDays from anchorDate, at hourOfDay UTC
+ *
+ * anchorDate values without an explicit offset (e.g. "2024-01-01 00:00:00"
+ * from SQLite) are read as UTC, never as server-local time (#1606).
  */
+
+import { parseUtc } from "./time.js";
+
+function toUtcDate(value, fallback) {
+  return parseUtc(value) ?? fallback;
+}
 
 /**
  * Advance a Date to the next occurrence of a given UTC hour on the same day
@@ -94,7 +103,7 @@ export function nextWeekly(now, dayOfWeek, hourOfDay) {
  * @returns {string} ISO datetime
  */
 export function nextInterval(now, anchorDate, intervalDays, hourOfDay) {
-  const anchor = new Date(anchorDate);
+  const anchor = toUtcDate(anchorDate, new Date(now));
   anchor.setUTCHours(0, 0, 0, 0);
 
   const msPerDay = 86_400_000;
@@ -131,16 +140,12 @@ export function computeNextRun(schedule, now = new Date()) {
       return nextWeekly(now, schedule.dayOfWeek, hour);
 
     case "biweekly": {
-      const anchor = schedule.anchorDate
-        ? new Date(schedule.anchorDate)
-        : now;
+      const anchor = toUtcDate(schedule.anchorDate, now);
       return nextInterval(now, anchor, 14, hour);
     }
 
     case "custom": {
-      const anchor = schedule.anchorDate
-        ? new Date(schedule.anchorDate)
-        : now;
+      const anchor = toUtcDate(schedule.anchorDate, now);
       const interval = schedule.intervalDays ?? 1;
       return nextInterval(now, anchor, interval, hour);
     }

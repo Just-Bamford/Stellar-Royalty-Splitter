@@ -98,6 +98,7 @@ import {
 import { setSecondaryRoyaltyPoolSource } from "./metrics.js";
 import { httpMetricsMiddleware } from "./middleware/http-metrics.js";
 import { responseTimeMiddleware } from "./middleware/response-time.js";
+import { utcTimestampsMiddleware } from "./middleware/utc-timestamps.js";
 import { createTrafficShadowMiddleware } from "./middleware/traffic-shadow.js";
 import { deprecationTrackingMiddleware, stopDeprecationTracking } from "./middleware/deprecation-tracking.js";
 import { getPendingRoyaltyPools } from "./database/secondary-royalties.js";
@@ -239,6 +240,8 @@ app.use("/api/docs", apiDocsRouter);
 
 // Distributed tracing ÔÇö creates per-request OTel spans, injects X-Trace-Id and X-Correlation-Id
 app.use(tracingMiddleware);
+// #1606: every JSON response carries timestamps as ISO 8601 UTC ("...Z").
+app.use(utcTimestampsMiddleware());
 // #766: gzip/deflate compress responses over 1KB (analytics payloads, CSV/JSON
 // exports, etc). Clients can opt out with `x-no-compression` for debugging.
 app.use(

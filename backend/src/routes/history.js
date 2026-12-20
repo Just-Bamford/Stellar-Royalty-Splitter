@@ -29,6 +29,7 @@ import { broadcastToContract } from "../websocket.js";
 import logger from "../logger.js";
 import { recordDistributionLatency, recordDistributionOutcomeMetric } from "../metrics.js";
 import { cacheSet, cacheKey, TTL } from "../cache.js";
+import { parseUtcMs } from "../time.js";
 
 const router = express.Router();
 
@@ -370,12 +371,7 @@ router.get("/transaction/:txHash", (req, res) => {
 });
 
 // SQLite CURRENT_TIMESTAMP is UTC without a zone suffix ("YYYY-MM-DD HH:MM:SS").
-function parseSqliteTimestamp(value) {
-  if (typeof value !== "string" || !value) return null;
-  const iso = value.includes("T") ? value : value.replace(" ", "T");
-  const ms = Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : `${iso}Z`);
-  return Number.isFinite(ms) ? ms : null;
-}
+const parseSqliteTimestamp = parseUtcMs;
 
 /**
  * POST /api/transaction/confirm/:txHash
@@ -418,7 +414,11 @@ router.post("/transaction/confirm/:txHash", async (req, res) => {
         return sendError(res, 409, "conflict", "Transaction is already linked to a different hash");
       }
 
-      updateTransactionHash(parsedId, txHash);
+      // Compare-and-set (#1608): false means another request linked a
+      // different hash or settled the transaction since we read it.
+      if (updateTransactionHash(parsedId, txHash) === false) {
+        return sendError(res, 409, "conflict", "Transaction was linked or settled by a concurrent request");
+      }
       existing = getTransactionDetails(txHash);
     }
 
@@ -444,12 +444,26 @@ router.post("/transaction/confirm/:txHash", async (req, res) => {
       );
     }
 
-    updateTransactionStatus(
+    // Atomic pending -> confirmed|failed (#1608). Two confirmations of the
+    // same hash can both get here after polling Horizon; only the one whose
+    // UPDATE matched the still-pending row may fire webhooks and broadcasts.
+    const transitioned = updateTransactionStatus(
       txHash,
       pollResult.status,
       blockTime ?? pollResult.createdAt ?? null,
-      errorMessage ?? null
+      errorMessage ?? null,
+      { expectedStatus: "pending" }
     );
+
+    if (transitioned === false) {
+      const current = getTransactionDetails(txHash);
+      return sendError(
+        res,
+        409,
+        "conflict",
+        `Transaction already ${current?.status ?? "settled"}`
+      );
+    }
 
     const confirmed = getTransactionDetails(txHash);
 

@@ -7,6 +7,7 @@ import { db, countWrite } from "./core.js";
 import { recordCollaboratorPayout } from "../metrics.js";
 import { recordAuditEvent } from "../services/audit-trail.js";
 import { decryptField } from "../crypto/encryption.js";
+import { toSqliteUtc, toUtcIso } from "../time.js";
 
 const PAYOUT_AMOUNT_FIELD = "distribution_payouts.amountReceived";
 
@@ -43,46 +44,148 @@ export function recordTransaction(contractId, type, initiatorAddress, data) {
   return result.lastInsertRowid;
 }
 
-export function updateTransactionHash(transactionId, txHash) {
-  const stmt = db.prepare(`
-    UPDATE transactions 
-    SET txHash = ? 
-    WHERE id = ?
-  `);
+/**
+ * Allowed transaction status moves (#1608). A status update only applies
+ * when the row is still in one of the listed "from" states, checked in the
+ * same UPDATE statement, so two concurrent confirmations cannot both win.
+ * `failed -> pending` is the retry path.
+ */
+export const TRANSACTION_STATUS_TRANSITIONS = Object.freeze({
+  pending: Object.freeze(["confirmed", "failed"]),
+  failed: Object.freeze(["pending"]),
+  confirmed: Object.freeze([]),
+});
 
-  stmt.run(txHash, transactionId);
-  countWrite();
-  recordAuditEvent({ eventType: "transaction_hash_linked", payload: { transactionId, txHash } });
+/** States a transaction may move to `status` from. */
+export function allowedPreviousStatuses(status) {
+  return Object.entries(TRANSACTION_STATUS_TRANSITIONS)
+    .filter(([, next]) => next.includes(status))
+    .map(([from]) => from);
 }
 
-export function updateTransactionStatus(txHash, status, blockTime = null, errorMessage = null) {
+function isUniqueViolation(err) {
+  return (
+    err?.code === "SQLITE_CONSTRAINT_UNIQUE" ||
+    err?.code === "SQLITE_CONSTRAINT_PRIMARYKEY" ||
+    /UNIQUE constraint failed/i.test(err?.message ?? "")
+  );
+}
+
+/**
+ * Links an on-chain hash to a pending transaction. The UPDATE only matches a
+ * row that is still pending and either unlinked or already linked to this
+ * same hash, so concurrent requests cannot attach two different hashes.
+ *
+ * @returns {boolean} true when the transaction now carries `txHash`
+ */
+export function updateTransactionHash(transactionId, txHash) {
   const stmt = db.prepare(`
-    UPDATE transactions 
-    SET status = ?, blockTime = ?, errorMessage = ? 
-    WHERE txHash = ?
+    UPDATE transactions
+    SET txHash = ?
+    WHERE id = ?
+      AND status = 'pending'
+      AND (txHash IS NULL OR txHash = ?)
   `);
 
-  stmt.run(status, blockTime, errorMessage, txHash);
+  let result;
+  try {
+    result = stmt.run(txHash, transactionId, txHash);
+  } catch (err) {
+    // transactions.txHash is UNIQUE: the hash already belongs to another row.
+    if (isUniqueViolation(err)) return false;
+    throw err;
+  }
+  if (!result || result.changes === 0) return false;
+
+  countWrite();
+  recordAuditEvent({ eventType: "transaction_hash_linked", payload: { transactionId, txHash } });
+  return true;
+}
+
+/**
+ * Moves a transaction to `status` if, and only if, its current status allows
+ * it (see TRANSACTION_STATUS_TRANSITIONS). The check and the write are a
+ * single statement, so it is atomic even across connections.
+ *
+ * @param {string} txHash
+ * @param {"pending"|"confirmed"|"failed"} status
+ * @param {string|null} [blockTime]
+ * @param {string|null} [errorMessage]
+ * @param {{ expectedStatus?: string }} [options] - restrict the move to one prior state
+ * @returns {boolean} true when this call performed the transition
+ */
+export function updateTransactionStatus(
+  txHash,
+  status,
+  blockTime = null,
+  errorMessage = null,
+  { expectedStatus } = {}
+) {
+  const allowedFrom = expectedStatus
+    ? allowedPreviousStatuses(status).filter((from) => from === expectedStatus)
+    : allowedPreviousStatuses(status);
+  if (allowedFrom.length === 0) return false;
+
+  const placeholders = allowedFrom.map(() => "?").join(", ");
+  const stmt = db.prepare(`
+    UPDATE transactions
+    SET status = ?, blockTime = ?, errorMessage = ?
+    WHERE txHash = ? AND status IN (${placeholders})
+  `);
+
+  const result = stmt.run(status, toUtcIso(blockTime) ?? blockTime, errorMessage, txHash, ...allowedFrom);
+  if (!result || result.changes === 0) return false;
+
   countWrite();
   recordAuditEvent({
     eventType: "transaction_status_changed",
     payload: { txHash, status, blockTime, errorMessage },
   });
+  return true;
 }
 
+/**
+ * Records a collaborator payout once per (transaction, collaborator). The
+ * existence check and the insert run in one IMMEDIATE transaction, and the
+ * UNIQUE index on (transactionId, collaboratorAddress) catches a writer on
+ * another connection, so a replayed or concurrent request cannot pay twice.
+ * Metrics, audit and reputation side effects only run for the first insert.
+ *
+ * @returns {{ inserted: boolean, id: number|null }}
+ */
 export function addDistributionPayout(
   transactionId,
   contractId,
   collaboratorAddress,
   amountReceived
 ) {
-  const stmt = db.prepare(`
-    INSERT INTO distribution_payouts 
+  const findExisting = db.prepare(`
+    SELECT id FROM distribution_payouts_encrypted
+    WHERE transactionId = ? AND collaboratorAddress = ?
+  `);
+  const insert = db.prepare(`
+    INSERT INTO distribution_payouts
     (transactionId, contractId, collaboratorAddress, amountReceived)
     VALUES (?, ?, ?, ?)
   `);
 
-  stmt.run(transactionId, contractId, collaboratorAddress, amountReceived);
+  const record = db.transaction(() => {
+    const existing = findExisting.get(transactionId, collaboratorAddress);
+    if (existing) return { inserted: false, id: existing.id };
+    insert.run(transactionId, contractId, collaboratorAddress, amountReceived);
+    const row = findExisting.get(transactionId, collaboratorAddress);
+    return { inserted: true, id: row?.id ?? null };
+  });
+
+  let outcome;
+  try {
+    outcome = record.immediate();
+  } catch (err) {
+    if (!isUniqueViolation(err)) throw err;
+    outcome = { inserted: false, id: findExisting.get(transactionId, collaboratorAddress)?.id ?? null };
+  }
+  if (!outcome.inserted) return outcome;
+
   countWrite();
   recordCollaboratorPayout(contractId, collaboratorAddress, amountReceived);
   recordAuditEvent({
@@ -109,6 +212,8 @@ export function addDistributionPayout(
         });
       });
     });
+
+  return outcome;
 }
 
 /** Find exact payout amounts by a per-contract keyed index without decrypting the candidate rows. */
@@ -147,12 +252,12 @@ export function getTransactionCount(contractId, filters = {}) {
 
   if (filters.startDate) {
     conditions.push("t.timestamp >= ?");
-    params.push(filters.startDate);
+    params.push(toSqliteUtc(filters.startDate) ?? filters.startDate);
   }
 
   if (filters.endDate) {
     conditions.push("t.timestamp <= ?");
-    params.push(filters.endDate);
+    params.push(toSqliteUtc(filters.endDate) ?? filters.endDate);
   }
 
   const stmt = db.prepare(
@@ -179,12 +284,12 @@ export function getTransactionHistory(contractId, limit = 50, offset = 0, filter
 
   if (filters.startDate) {
     conditions.push("t.timestamp >= ?");
-    params.push(filters.startDate);
+    params.push(toSqliteUtc(filters.startDate) ?? filters.startDate);
   }
 
   if (filters.endDate) {
     conditions.push("t.timestamp <= ?");
-    params.push(filters.endDate);
+    params.push(toSqliteUtc(filters.endDate) ?? filters.endDate);
   }
 
   const stmt = db.prepare(`
@@ -241,12 +346,12 @@ export function getTransactionHistoryCursor(contractId, limit, cursor, filters =
 
   if (filters.startDate) {
     conditions.push("t.timestamp >= ?");
-    params.push(filters.startDate);
+    params.push(toSqliteUtc(filters.startDate) ?? filters.startDate);
   }
 
   if (filters.endDate) {
     conditions.push("t.timestamp <= ?");
-    params.push(filters.endDate);
+    params.push(toSqliteUtc(filters.endDate) ?? filters.endDate);
   }
 
   if (cursor) {

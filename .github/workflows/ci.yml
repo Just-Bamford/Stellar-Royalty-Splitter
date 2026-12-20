@@ -36,6 +36,45 @@ jobs:
       - name: Build
         run: npm run build
 
+  frontend-performance:
+    # #1609: Core Web Vitals budget against the production build.
+    # Fails when LCP > 3 s, FID > 100 ms, CLS > 0.1 or page load > 5 s
+    # (budgets in frontend/src/lib/performance.ts).
+    name: Frontend performance budget
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Build
+        run: npm run build
+
+      - name: Measure Core Web Vitals and enforce budget
+        run: npm run test:perf
+
+      - name: Upload performance report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-vitals-report
+          path: frontend/perf-results/
+          if-no-files-found: ignore
+          retention-days: 30
+
   backend:
     name: Backend (lint, test)
     runs-on: ubuntu-latest

@@ -220,6 +220,31 @@ export function getSchedulesDue(nowIso) {
  * @param {string} ranAt   - ISO datetime the run was triggered
  * @param {string} nextAt  - ISO datetime for the next scheduled run
  */
+/**
+ * Atomically claims a due schedule for one worker (#1608). The UPDATE only
+ * matches while `nextRunAt` still holds the value this worker read, so when
+ * two scheduler passes (or two instances) see the same due schedule, exactly
+ * one claim succeeds and the schedule is triggered once.
+ *
+ * The claim pushes `nextRunAt` to `leaseUntil`: if the run fails before
+ * markScheduleRan advances it, the schedule is retried after the lease
+ * instead of on every poll.
+ *
+ * @param {number} id
+ * @param {string} expectedNextRunAt - nextRunAt as returned by getSchedulesDue
+ * @param {string} leaseUntil - ISO datetime to hold the claim until
+ * @returns {boolean} true when this caller owns the run
+ */
+export function claimScheduleRun(id, expectedNextRunAt, leaseUntil) {
+  const result = db.prepare(`
+    UPDATE payment_schedules
+    SET nextRunAt = ?, updatedAt = CURRENT_TIMESTAMP
+    WHERE id = ? AND enabled = 1 AND nextRunAt = ?
+  `).run(leaseUntil, id, expectedNextRunAt);
+  if (result?.changes) countWrite();
+  return Boolean(result?.changes);
+}
+
 export function markScheduleRan(id, ranAt, nextAt) {
   db.prepare(`
     UPDATE payment_schedules

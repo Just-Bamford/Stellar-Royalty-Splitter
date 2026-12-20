@@ -12,6 +12,7 @@ import { WalletProvider } from "./context/WalletContext";
 import { TransactionProvider } from "./context/TransactionContext";
 // CI workflow verification: all checks passing
 import { registerServiceWorker } from "./lib/registerServiceWorker";
+import { startPerformanceMonitoring } from "./lib/performance";
 import { NotificationProvider } from "./context/NotificationContext";
 import { queryClient } from "./lib/queryClient";
 import "./i18n";
@@ -38,6 +39,11 @@ if (typeof window !== "undefined") {
       }
     });
   });
+}
+
+// #1609 — Core Web Vitals, page load and slow-render monitoring.
+if (typeof window !== "undefined") {
+  startPerformanceMonitoring();
 }
 
 ReactDOM.createRoot(document.getElementById("root")!).render(

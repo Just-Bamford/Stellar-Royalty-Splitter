@@ -8,7 +8,7 @@
  * Called by the scheduler in index.js on a configurable interval.
  */
 
-import { getSchedulesDue, markScheduleRan } from "../database/payment-schedules.js";
+import { claimScheduleRun, getSchedulesDue, markScheduleRan } from "../database/payment-schedules.js";
 import { computeNextRun } from "../schedule-calculator.js";
 import { recordTransaction } from "../database/index.js";
 import { addAuditLog } from "../database/index.js";
@@ -19,6 +19,12 @@ import { deliverScheduleWebhooks } from "../webhook-delivery.js";
 import { broadcastTransactionStatus } from "../websocket.js";
 
 const { Contract, TransactionBuilder, BASE_FEE, Account, SorobanRpc } = StellarSdk;
+
+/**
+ * How long a claimed schedule is held before another pass may retry it if the
+ * run fails (#1608). A successful run replaces the lease with the real next run.
+ */
+export const SCHEDULE_CLAIM_LEASE_MS = Number(process.env.SCHEDULE_CLAIM_LEASE_MS ?? 5 * 60_000);
 
 /**
  * Run one pass of the payment schedule checker.
@@ -40,6 +46,17 @@ export async function runPaymentSchedules() {
   let failed = 0;
 
   for (const schedule of due) {
+    // Claim before doing anything with side effects: if another pass or
+    // instance already claimed this run, skip it so it triggers only once.
+    const leaseUntil = new Date(now.getTime() + SCHEDULE_CLAIM_LEASE_MS).toISOString();
+    if (!claimScheduleRun(schedule.id, schedule.nextRunAt, leaseUntil)) {
+      logger.info("Payment schedule already claimed by another worker, skipping", {
+        scheduleId: schedule.id,
+      });
+      skipped++;
+      continue;
+    }
+
     try {
       // Dry-run simulation before distribution
       let simulationError = null;

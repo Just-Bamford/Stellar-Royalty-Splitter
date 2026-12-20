@@ -8,6 +8,8 @@ import { getStellarExpertTxUrl, formatTxHash } from "../lib/explorer";
 import { useNetwork } from "../context/NetworkContext";
 import { ListSkeleton } from "./Skeleton";
 import { useTransactionHistory } from "../hooks/queries/useTransactionHistory";
+import { useRenderTiming } from "../hooks/useRenderTiming";
+import { localDayEnd, localDayStart, utcMs } from "../utils/time";
 
 interface TransactionHistoryProps {
   contractId: string;
@@ -44,6 +46,7 @@ export const TransactionHistory: React.FC<TransactionHistoryProps> = ({
   selectedTxHash: propSelectedTxHash,
   onSelectTxHash,
 }) => {
+  useRenderTiming("TransactionHistory");
   const { network } = useNetwork();
   const [offset, setOffset] = useState(0);
   const [localSelectedTxHash, setLocalSelectedTxHash] = useState<string | null>(null);
@@ -195,7 +198,7 @@ export const TransactionHistory: React.FC<TransactionHistoryProps> = ({
       if (sortField === "initiator") {
         return a.initiatorAddress.localeCompare(b.initiatorAddress) * dir;
       }
-      return (new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()) * dir;
+      return (utcMs(a.timestamp) - utcMs(b.timestamp)) * dir;
     });
   }
 
@@ -208,9 +211,10 @@ export const TransactionHistory: React.FC<TransactionHistoryProps> = ({
     f: { startDate: string | null; endDate: string | null },
   ): TransactionRecord[] {
     return txs.filter((tx) => {
-      const ts = new Date(tx.timestamp).getTime();
-      if (f.startDate && ts < new Date(f.startDate).getTime()) return false;
-      if (f.endDate && ts > new Date(f.endDate + "T23:59:59").getTime()) return false;
+      // Stored timestamps are UTC; the date pickers are days in the viewer's zone.
+      const ts = utcMs(tx.timestamp);
+      if (f.startDate && ts < localDayStart(f.startDate)) return false;
+      if (f.endDate && ts > localDayEnd(f.endDate)) return false;
       return true;
     });
   }
@@ -296,7 +300,7 @@ export const TransactionHistory: React.FC<TransactionHistoryProps> = ({
     if (tx.status === "confirmed") return { label: "confirmed", color: "#4ade80", textColor: "black" };
     if (tx.status === "failed") return { label: "failed", color: "#f87171", textColor: "white" };
 
-    const ageMs = Date.now() - new Date(tx.timestamp).getTime();
+    const ageMs = Date.now() - utcMs(tx.timestamp);
     if (Number.isFinite(ageMs) && ageMs > DELAYED_PENDING_THRESHOLD_MS) {
       return { label: "Delayed", color: "#fb923c", textColor: "black" };
     }

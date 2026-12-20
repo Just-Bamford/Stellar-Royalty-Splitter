@@ -1,12 +1,19 @@
-import Database from "better-sqlite3";
-import path from "path";
-import { fileURLToPath } from "url";
-import { countWrite } from "./index.js";
+import { db, countWrite } from "./core.js";
 import logger from "../logger.js";
+import { parseUtcMs, toUtcIso, nowUtcIso } from "../time.js";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const dbPath = process.env.DATABASE_PATH ?? path.join(__dirname, "..", "..", "audit.db");
-const db = new Database(dbPath);
+// Vesting shares the main connection (#1608): a second connection to the same
+// file could interleave its read-modify-write with this one. All times are
+// stored and compared as UTC (#1606).
+
+/** Error raised when a release loses a race or exceeds what has vested. */
+export class VestingReleaseError extends Error {
+  constructor(message, code) {
+    super(message);
+    this.name = "VestingReleaseError";
+    this.code = code;
+  }
+}
 
 /**
  * #983: Time-locked vesting contracts for team incentives
@@ -33,13 +40,20 @@ export function createVestingSchedule({
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
-  const now = new Date().toISOString();
+  // Store the start as ISO 8601 UTC. A start without an explicit offset is
+  // UTC, so the release schedule never depends on the server's time zone.
+  const startTimeUtc = toUtcIso(startTime);
+  if (!startTimeUtc) {
+    throw new Error(`Invalid vesting startTime: ${startTime}`);
+  }
+
+  const now = nowUtcIso();
   const result = stmt.run(
     contractId,
     beneficiary,
     totalAmount,
     tokenAddress,
-    startTime,
+    startTimeUtc,
     cliffDuration,
     vestingDuration,
     "0",
@@ -59,7 +73,7 @@ export function createVestingSchedule({
  * @param {string} currentTime - ISO timestamp (defaults to now)
  * @returns {object} { vestedAmount, releasableAmount }
  */
-export function calculateVestedAmount(scheduleId, currentTime = new Date().toISOString()) {
+export function calculateVestedAmount(scheduleId, currentTime = nowUtcIso()) {
   const schedule = db
     .prepare(`SELECT * FROM vesting_schedules WHERE id = ?`)
     .get(scheduleId);
@@ -68,8 +82,19 @@ export function calculateVestedAmount(scheduleId, currentTime = new Date().toISO
     throw new Error(`Vesting schedule ${scheduleId} not found`);
   }
 
-  const startTimestamp = new Date(schedule.startTime).getTime();
-  const currentTimestamp = new Date(currentTime).getTime();
+  return computeVesting(schedule, currentTime);
+}
+
+/**
+ * Pure vesting maths for a schedule row, all in UTC epoch milliseconds.
+ * Exported for tests.
+ */
+export function computeVesting(schedule, currentTime = nowUtcIso()) {
+  const startTimestamp = parseUtcMs(schedule.startTime);
+  const currentTimestamp = parseUtcMs(currentTime);
+  if (startTimestamp === null || currentTimestamp === null) {
+    throw new Error(`Invalid vesting time (startTime=${schedule.startTime}, currentTime=${currentTime})`);
+  }
   const cliffEnd = startTimestamp + schedule.cliffDuration * 1000;
   const vestingEnd = startTimestamp + schedule.vestingDuration * 1000;
 
@@ -112,49 +137,89 @@ export function calculateVestedAmount(scheduleId, currentTime = new Date().toISO
 /**
  * Release vested tokens
  */
-export function releaseVestedTokens(scheduleId, amount, txHash) {
-  const schedule = db
-    .prepare(`SELECT * FROM vesting_schedules WHERE id = ?`)
-    .get(scheduleId);
-
-  if (!schedule) {
-    throw new Error(`Vesting schedule ${scheduleId} not found`);
+export function releaseVestedTokens(scheduleId, amount, txHash, currentTime = nowUtcIso()) {
+  if (BigInt(amount) <= 0n) {
+    throw new VestingReleaseError(`Release amount must be positive (got ${amount})`, "invalid_amount");
   }
 
-  const { releasableAmount } = calculateVestedAmount(scheduleId);
+  // Read, check and write in one IMMEDIATE transaction so two concurrent
+  // releases cannot both pass the "releasable" check against the same
+  // releasedAmount (#1608). The UPDATE also compares the releasedAmount that
+  // was read, so a writer on another connection makes this one fail rather
+  // than silently over-release.
+  const release = db.transaction(() => {
+    const schedule = db
+      .prepare(`SELECT * FROM vesting_schedules WHERE id = ?`)
+      .get(scheduleId);
 
-  if (BigInt(amount) > BigInt(releasableAmount)) {
-    throw new Error(
-      `Cannot release ${amount}: only ${releasableAmount} is available (already released: ${schedule.releasedAmount})`
+    if (!schedule) {
+      throw new Error(`Vesting schedule ${scheduleId} not found`);
+    }
+    if (schedule.status && schedule.status !== "active") {
+      throw new VestingReleaseError(
+        `Vesting schedule ${scheduleId} is ${schedule.status}`,
+        "schedule_inactive"
+      );
+    }
+
+    // One release per on-chain transaction: a retried or replayed request
+    // with the same txHash must not move tokens twice.
+    if (txHash) {
+      const existing = db
+        .prepare(`SELECT id FROM vesting_releases WHERE scheduleId = ? AND txHash = ?`)
+        .get(scheduleId, txHash);
+      if (existing) {
+        throw new VestingReleaseError(
+          `Transaction ${txHash} was already recorded as a release for schedule ${scheduleId}`,
+          "duplicate_release"
+        );
+      }
+    }
+
+    const { releasableAmount } = computeVesting(schedule, currentTime);
+
+    if (BigInt(amount) > BigInt(releasableAmount)) {
+      throw new VestingReleaseError(
+        `Cannot release ${amount}: only ${releasableAmount} is available (already released: ${schedule.releasedAmount})`,
+        "insufficient_vested"
+      );
+    }
+
+    const newReleasedAmount = (BigInt(schedule.releasedAmount) + BigInt(amount)).toString();
+    const updated = db
+      .prepare(
+        `UPDATE vesting_schedules SET releasedAmount = ? WHERE id = ? AND releasedAmount = ?`
+      )
+      .run(newReleasedAmount, scheduleId, schedule.releasedAmount);
+
+    if (updated.changes !== 1) {
+      throw new VestingReleaseError(
+        `Vesting schedule ${scheduleId} was changed by a concurrent release; retry`,
+        "concurrent_release"
+      );
+    }
+
+    const releasedAt = nowUtcIso();
+    db.prepare(`INSERT INTO vesting_releases (scheduleId, amount, releasedAt, txHash) VALUES (?, ?, ?, ?)`).run(
+      scheduleId,
+      amount,
+      releasedAt,
+      txHash
     );
-  }
 
-  // Update released amount
-  const newReleasedAmount = (BigInt(schedule.releasedAmount) + BigInt(amount)).toString();
-  db.prepare(`UPDATE vesting_schedules SET releasedAmount = ? WHERE id = ?`).run(
-    newReleasedAmount,
-    scheduleId
-  );
+    return {
+      scheduleId,
+      amount,
+      newReleasedAmount,
+      releasedAt,
+      remaining: (BigInt(schedule.totalAmount) - BigInt(newReleasedAmount)).toString(),
+    };
+  });
+
+  const result = release.immediate();
   countWrite();
-
-  // Record the release
-  const now = new Date().toISOString();
-  db.prepare(`INSERT INTO vesting_releases (scheduleId, amount, releasedAt, txHash) VALUES (?, ?, ?, ?)`).run(
-    scheduleId,
-    amount,
-    now,
-    txHash
-  );
-  countWrite();
-
   logger.info("Vesting tokens released", { scheduleId, amount, txHash });
-
-  return {
-    scheduleId,
-    amount,
-    newReleasedAmount,
-    remaining: (BigInt(schedule.totalAmount) - BigInt(newReleasedAmount)).toString(),
-  };
+  return result;
 }
 
 /**
@@ -195,7 +260,7 @@ export function getVestingReleaseHistory(scheduleId) {
  * Get all schedules that have releasable tokens
  */
 export function getSchedulesWithReleasableTokens() {
-  const now = new Date().toISOString();
+  const now = nowUtcIso();
   const allSchedules = db.prepare(`SELECT id FROM vesting_schedules`).all();
 
   return allSchedules
@@ -222,7 +287,7 @@ export function cancelVestingSchedule(scheduleId, cancelledBy, reason) {
     WHERE id = ? AND status = 'active'
   `);
 
-  const now = new Date().toISOString();
+  const now = nowUtcIso();
   const result = stmt.run(cancelledBy, now, reason, scheduleId);
   countWrite();
 
@@ -238,7 +303,7 @@ export function cancelVestingSchedule(scheduleId, cancelledBy, reason) {
  */
 export function getVestingStatistics(beneficiary) {
   const schedules = getVestingSchedulesByBeneficiary(beneficiary);
-  const now = new Date().toISOString();
+  const now = nowUtcIso();
 
   let totalVested = 0n;
   let totalReleasable = 0n;

@@ -1247,6 +1247,79 @@ export function initializeDatabase() {
   }
 
   ensureAdvancedWebhookColumns();
+  ensurePayoutUniqueness();
+}
+
+/**
+ * Enforce one payout per (transaction, collaborator) at the database level
+ * (#1608), so concurrent or replayed distributions cannot record the same
+ * payment twice. Runs on every startup and is a no-op once the index exists.
+ *
+ * Duplicates already present would block the UNIQUE index. They are moved,
+ * still encrypted, to `distribution_payout_duplicates` for review rather
+ * than deleted; the earliest row per pair stays in place.
+ *
+ * @param {import("better-sqlite3").Database} [database]
+ * @returns {{ indexed: boolean, quarantined: number }}
+ */
+export function ensurePayoutUniqueness(database = db) {
+  try {
+    const table = ["distribution_payouts_encrypted", "distribution_payouts"].find(
+      (name) =>
+        database.prepare("SELECT type FROM sqlite_master WHERE name = ?").get(name)?.type === "table"
+    );
+    if (!table) return { indexed: false, quarantined: 0 };
+
+    const indexName = "uq_distribution_payouts_tx_collab";
+    if (database.prepare("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?").get(indexName)) {
+      return { indexed: true, quarantined: 0 };
+    }
+
+    const duplicateRows = `
+      SELECT id FROM ${table}
+      WHERE id NOT IN (
+        SELECT MIN(id) FROM ${table} GROUP BY transactionId, collaboratorAddress
+      )
+    `;
+    const apply = database.transaction(() => {
+      database.exec(`
+        CREATE TABLE IF NOT EXISTS distribution_payout_duplicates (
+          id INTEGER PRIMARY KEY,
+          transactionId INTEGER NOT NULL,
+          contractId TEXT NOT NULL DEFAULT '',
+          collaboratorAddress TEXT NOT NULL,
+          amountReceived TEXT NOT NULL,
+          quarantinedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+      `);
+      const moved = database
+        .prepare(`
+          INSERT OR IGNORE INTO distribution_payout_duplicates
+            (id, transactionId, contractId, collaboratorAddress, amountReceived)
+          SELECT id, transactionId, contractId, collaboratorAddress, amountReceived
+          FROM ${table} WHERE id IN (${duplicateRows})
+        `)
+        .run().changes;
+      database.prepare(`DELETE FROM ${table} WHERE id IN (${duplicateRows})`).run();
+      database.exec(
+        `CREATE UNIQUE INDEX IF NOT EXISTS ${indexName} ON ${table}(transactionId, collaboratorAddress)`
+      );
+      return moved;
+    });
+    const quarantined = apply.immediate();
+    if (quarantined > 0) {
+      logger.warn("Quarantined duplicate distribution payouts before adding UNIQUE index", {
+        quarantined,
+        table: "distribution_payout_duplicates",
+      });
+    }
+    return { indexed: true, quarantined };
+  } catch (err) {
+    logger.error("Failed to enforce distribution payout uniqueness", {
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return { indexed: false, quarantined: 0 };
+  }
 }
 
 /**

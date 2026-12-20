@@ -115,7 +115,8 @@ describe("POST /api/v1/transaction/confirm/:txHash", () => {
       TX_HASH,
       "confirmed",
       "2026-05-31T12:00:00.000Z",
-      null
+      null,
+      { expectedStatus: "pending" }
     );
     expect(deliverDistributeWebhooks).toHaveBeenCalled();
     // #1125: completion is announced only once the chain confirms it.
@@ -190,6 +191,44 @@ describe("POST /api/v1/transaction/confirm/:txHash", () => {
 
     expect(res.status).toBe(200);
     expect(updateTransactionHash).toHaveBeenCalledWith(7, TX_HASH);
+  });
+
+  // #1608: two confirmations of the same hash race past the "pending" check
+  // while Horizon is polled. Only the one whose atomic UPDATE wins notifies.
+  test("409 and no webhooks when a concurrent confirmation already settled it", async () => {
+    const pending = {
+      id: 3,
+      txHash: TX_HASH,
+      contractId: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      type: "distribute",
+      status: "pending",
+      payouts: [],
+    };
+    getTransactionDetails
+      .mockReturnValueOnce(pending)
+      .mockReturnValueOnce({ ...pending, status: "confirmed" });
+    pollHorizonTransaction.mockResolvedValue({ status: "confirmed", ledger: 1 });
+    updateTransactionStatus.mockReturnValueOnce(false);
+
+    const res = await request(app).post(`/api/v1/transaction/confirm/${TX_HASH}`).send({});
+
+    expect(res.status).toBe(409);
+    expect(res.body.message ?? res.body.error).toMatch(/already confirmed/);
+    expect(deliverDistributeWebhooks).not.toHaveBeenCalled();
+    expect(broadcastToContract).not.toHaveBeenCalled();
+  });
+
+  test("409 when a concurrent request linked the transaction to another hash", async () => {
+    getTransactionDetails.mockReturnValueOnce(null);
+    getTransactionById.mockReturnValue({ id: 8, status: "pending", txHash: null });
+    updateTransactionHash.mockReturnValueOnce(false);
+
+    const res = await request(app)
+      .post(`/api/v1/transaction/confirm/${TX_HASH}`)
+      .send({ transactionId: 8 });
+
+    expect(res.status).toBe(409);
+    expect(pollHorizonTransaction).not.toHaveBeenCalled();
   });
 
   test("400 for invalid hash format", async () => {

@@ -60,12 +60,15 @@ import { useNotifications } from "./context/NotificationContext";
 import { ToastContainer } from "react-toastify";
 
 import "./App.css";
+import { useRenderTiming } from "./hooks/useRenderTiming";
+import { Search } from "./components/Search";
 
 function isValidContractId(id: string): boolean {
   return id.startsWith("C") && id.length === 56;
 }
 
 export default function App() {
+  useRenderTiming("App");
   const { toggleTheme } = useTheme();
   const contractInputRef = useRef<HTMLInputElement>(null);
   const [showHelp, setShowHelp] = useState(
@@ -761,6 +764,11 @@ export default function App() {
                 onConnect={handleWalletConnect}
                 onDisconnect={handleDisconnect}
               />
+            </div>
+
+            <div className="sidebar-card">
+              <h2>🔍 Search</h2>
+              <Search placeholder="Collaborators, transactions, disputes…" />
             </div>
 
             <div className="sidebar-card">

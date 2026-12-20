@@ -288,6 +288,18 @@ export interface SLAStats {
   maxLatencyMs: number | null;
 }
 
+export interface SearchSuggestion {
+  query: string;
+  searchCount?: number;
+}
+
+export interface UniversalSearchResults {
+  collaborators: { walletAddress: string; name?: string | null; contractId?: string | null }[];
+  transactions: { txHash: string; contractId?: string | null; type?: string | null }[];
+  disputes: { ticketId: string; category?: string | null; status?: string | null; contractId?: string | null }[];
+  totalResults: number;
+}
+
 export const api = {
   // Generic HTTP methods
   get,
@@ -701,6 +713,20 @@ export const api = {
     post<{ success: boolean }>(`/notifications/${id}/unarchive`, {}),
 
   deleteNotification: (id: number) => del<{ success: boolean }>(`/notifications/${id}`),
+
+  // ── Universal search (#971, #1610) ────────────────────────────────────────
+  /** Popular queries starting with `prefix`; abortable so slow calls can time out. */
+  getSearchSuggestions: (prefix: string, options: { limit?: number; signal?: AbortSignal } = {}) =>
+    request<{ success: boolean; prefix?: string; data: SearchSuggestion[] }>(
+      `/search/suggestions?q=${encodeURIComponent(prefix)}&limit=${options.limit ?? 8}`,
+      { signal: options.signal }
+    ),
+
+  search: (query: string, options: { limit?: number; signal?: AbortSignal } = {}) =>
+    request<{ success: boolean; query: string; data: UniversalSearchResults }>(
+      `/search?q=${encodeURIComponent(query)}&limit=${options.limit ?? 30}`,
+      { signal: options.signal }
+    ),
 
   searchNotifications: (walletAddress: string, query: string) =>
     get<{ success: boolean; data: any[]; count: number }>(

@@ -27,6 +27,7 @@ import { useKeyboardMenu } from "../hooks/useKeyboardMenu";
 import { AdvancedAnalyticsDashboard } from "./AdvancedAnalyticsDashboard";
 import "./EarningsDashboard.css";
 import type { TransactionRecord } from "../api";
+import { useRenderTiming } from "../hooks/useRenderTiming";
 
 export interface CollaboratorEarning {
   address: string;
@@ -71,6 +72,7 @@ export const EarningsDashboard: React.FC<EarningsDashboardProps> = ({
   contractId,
   walletAddress,
 }) => {
+  useRenderTiming("EarningsDashboard");
   const { settings } = useSettings();
 
   // Multi-contract support (#multi-contract-earnings): users can track

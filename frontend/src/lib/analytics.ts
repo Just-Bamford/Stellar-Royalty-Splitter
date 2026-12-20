@@ -39,7 +39,11 @@ export type AnalyticsEvent =
   | "shortcut_used"
   | "offline_detected"
   | "online_restored"
-  | "session_expired";
+  | "session_expired"
+  /** Core Web Vitals / render timing sample (#1609). */
+  | "web_vital"
+  /** A search was submitted (#1610); carries lengths/counts only. */
+  | "search_submitted";
 
 /** Whitelist of event names — anything else is dropped at dispatch. */
 const ALLOWED_EVENTS = new Set<AnalyticsEvent>([
@@ -60,6 +64,8 @@ const ALLOWED_EVENTS = new Set<AnalyticsEvent>([
   "offline_detected",
   "online_restored",
   "session_expired",
+  "web_vital",
+  "search_submitted",
 ]);
 
 export type PropValue = string | number | boolean | null;
