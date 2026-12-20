@@ -530,28 +530,6 @@ export const openApiSpec = {
         responses: { 200: { description: "Transaction list" } },
       },
     },
-    "/webhooks": {
-      post: {
-        tags: ["Webhooks"],
-        summary: "Register a webhook",
-        requestBody: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: {
-                type: "object",
-                required: ["contractId", "url"],
-                properties: {
-                  contractId: { $ref: "#/components/schemas/ContractId" },
-                  url: { type: "string", format: "uri" },
-                },
-              },
-            },
-          },
-        },
-        responses: { 201: { description: "Webhook registered" } },
-      },
-    },
     "/webhooks/{contractId}": {
       get: {
         tags: ["Webhooks"],
@@ -559,12 +537,73 @@ export const openApiSpec = {
         parameters: [{ in: "path", name: "contractId", required: true, schema: { $ref: "#/components/schemas/ContractId" } }],
         responses: { 200: { description: "Webhook list with event subscriptions" } },
       },
+      post: {
+        tags: ["Webhooks"],
+        summary: "Register a webhook for a contract",
+        description:
+          "Registers an HTTPS endpoint for distribution events. Omit `events` for the legacy behaviour " +
+          "(subscribe to all events, no per-webhook secret). When `events` is supplied, a per-webhook HMAC " +
+          "secret is returned once in this response and never exposed again (#1059).",
+        parameters: [{ in: "path", name: "contractId", required: true, schema: { $ref: "#/components/schemas/ContractId" } }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["url"],
+                properties: {
+                  url: { type: "string", format: "uri", pattern: "^https://", example: "https://example.com/hooks/royalty" },
+                  events: { type: "array", items: { type: "string" }, description: "Event names from GET /webhooks/events" },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: {
+            description: "Webhook registered",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["success", "webhookId", "url", "message"],
+                  properties: {
+                    success: { type: "boolean", example: true },
+                    webhookId: { type: "integer", example: 7 },
+                    url: { type: "string", example: "https://example.com/hooks/royalty" },
+                    events: { type: "array", items: { type: "string" }, description: "Only when `events` was sent" },
+                    secret: { type: "string", description: "Only when `events` was sent; shown once" },
+                    message: { type: "string", example: "Webhook registered" },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
     },
     "/webhooks/events": {
       get: {
         tags: ["Webhooks"],
         summary: "List supported webhook event names (#1059)",
-        responses: { 200: { description: "Supported event names" } },
+        responses: {
+          200: {
+            description: "Supported event names",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["success", "data"],
+                  properties: {
+                    success: { type: "boolean", example: true },
+                    data: { type: "array", items: { type: "string" }, example: ["distribution.completed"] },
+                  },
+                },
+              },
+            },
+          },
+        },
       },
     },
     "/webhooks/{contractId}/deliveries": {

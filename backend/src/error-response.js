@@ -1,24 +1,8 @@
 import logger from "./logger.js";
 
-export const defaultErrorCodes = {
-  400: "bad_request",
-  401: "unauthorized",
-  403: "forbidden",
-  404: "not_found",
-  409: "conflict",
-  413: "payload_too_large",
-  415: "unsupported_media_type",
-  429: "too_many_requests",
-  500: "internal_server_error",
-  503: "service_unavailable",
-};
+import { defaultErrorCodes, retryableErrorCodes } from "./error-codes.js";
 
-export const retryableErrorCodes = {
-  too_many_requests: true,
-  service_unavailable: true,
-  request_timeout: true,
-  internal_server_error: false,
-};
+export { defaultErrorCodes, retryableErrorCodes };
 
 export function normalizeErrorCode(status, code) {
   return code || defaultErrorCodes[status] || "error";

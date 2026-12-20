@@ -6,6 +6,24 @@ All JSON POST bodies must use `Content-Type: application/json`.
 JSON request bodies are limited to `10kb`; oversized requests return `413 Payload Too Large`.
 Mutating JSON requests (`POST`, `PUT`, and `PATCH`) are subject to a **Request Complexity Budget** (default limit: `1000`, configured via `REQUEST_COMPLEXITY_LIMIT`). Requests exceeding this limit return `400 Bad Request` (`code: request_too_complex`).
 
+## OpenAPI reference
+
+The machine-readable spec covers every route mounted by `src/index.js`:
+
+| Where | What |
+| ----- | ---- |
+| `GET /api/docs` | Swagger UI (interactive explorer). Set `API_DOCS_SANDBOX_KEY` to pre-authorise it with a non-production API key. |
+| `GET /api/docs/json`, `GET /api/docs/yaml` | The spec as served by this build |
+| [`openapi.yaml`](openapi.yaml) | The same spec, committed. Regenerate with `npm run generate-docs`. |
+
+The spec is built from the hand-written operations in `src/swagger.js` plus a
+route inventory of `src/index.js` (`src/openapi/`). Routes without a
+hand-written schema are still listed, marked `x-generated: true`. Rate limits
+come from `src/rate-limit-config.js`, the same module the limiters use, and the
+error-code catalogue (`x-error-codes`) is collected from every `sendError(...)`
+call. `npm run openapi:validate` (run in CI) fails if a mounted route is
+undocumented, a documented route is not mounted, or `openapi.yaml` is stale.
+
 ## Error responses
 
 Every error response — validation failures, contract/RPC errors, rate limiting,

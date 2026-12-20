@@ -17,7 +17,9 @@
     "bench:compare": "node benchmarks/compare.js",
     "monitor": "node src/monitoring/metrics-collector.js",
     "audit:ci": "node ../.github/scripts/npm-audit-gate.mjs --allowlist .npm-audit-allowlist.json",
-    "license:check": "node ../.github/scripts/license-check.mjs --lockfile package-lock.json"
+    "license:check": "node ../.github/scripts/license-check.mjs --lockfile package-lock.json",
+    "generate-docs": "node scripts/openapi.mjs generate",
+    "openapi:validate": "node scripts/openapi.mjs validate"
   },
   "jest": {
     "testEnvironment": "node",
