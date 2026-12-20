@@ -184,22 +184,36 @@ surface. Detection is automated; remediation is deliberate.
 
 ### What scans, and where
 
-| Surface | Monitoring | Blocking CI check |
+| Surface | Blocking CI check (`ci.yml`, every PR to `dev`) | Weekly (`security-scan.yml`) |
 |---|---|---|
-| `backend/` (npm) | Dependabot, weekly | `npm audit --audit-level=high` |
-| `frontend/` (npm) | Dependabot, weekly | `npm audit --audit-level=high` |
-| `shared/` (npm) | Dependabot, weekly | `npm audit --audit-level=high` |
-| Soroban contract (cargo) | Dependabot, weekly | `cargo audit --deny warnings` |
-| GitHub Actions | Dependabot, weekly | — |
-| Lockfile integrity | — | `npm ci --dry-run` per workspace |
+| `backend/` (npm) | `npm run audit:ci` (high/critical gate) + `npm run license:check` | full `npm audit`, gate, license check, `npm outdated` report |
+| `frontend/` (npm) | `npm run audit:ci` (high/critical gate) + `npm run license:check` | same as backend |
+| `shared/` (npm) | `dependency-gates` job: gate + license check | same as backend |
+| Gate scripts | `dependency-gates` job: `node --test .github/scripts/__tests__/dependency-gates.test.mjs` | — |
+| Soroban contract (cargo) | — | `cargo audit` |
+| Lockfile integrity | `npm ci` fails on a drifted lockfile | — |
 
-Configuration lives in [`.github/dependabot.yml`](.github/dependabot.yml) and
-[`.github/workflows/dependency-audit.yml`](.github/workflows/dependency-audit.yml).
+The gate is [`.github/scripts/npm-audit-gate.mjs`](.github/scripts/npm-audit-gate.mjs).
+It runs `npm audit --json` against the committed lockfile and fails on any
+HIGH or CRITICAL advisory that is not accepted in the workspace's
+`.npm-audit-allowlist.json` (see below). The license check is
+[`.github/scripts/license-check.mjs`](.github/scripts/license-check.mjs).
 
-All npm scans install with `npm ci` so the advisories reported are for the
+Because `npm audit` reads the lockfile, the advisories reported are for the
 exact versions the lockfile pins, not whatever a semver range resolves to on
-the day CI happens to run. The `lockfile-sync` job exists because a drifted
-lockfile silently invalidates every other check in the table.
+the day CI happens to run.
+
+### Update cadence
+
+Automated Dependabot PRs are disabled for this repository. Dependencies are
+kept current by:
+
+- the weekly `security-scan.yml` run, which re-runs the gate against newly
+  published advisories and posts an `npm outdated` report per workspace to the
+  run summary; maintainers batch patch/minor updates from it **at least
+  monthly**;
+- allowlist expiry: every accepted advisory expires within 120 days, so the
+  upgrade that removes it has to be scheduled or the acceptance re-reviewed.
 
 ### Severity policy
 
@@ -222,8 +236,8 @@ and the version that fixes it where one is available.
 3. **Prefer the narrowest fix.** A patch or minor bump of the direct dependency,
    or an npm `overrides` entry pinning a transitive package to a fixed version.
 4. **Escalate deliberately.** If only a major upgrade fixes it, open a separate
-   PR for that upgrade alone, with its own review and test run. Dependabot is
-   configured never to propose major upgrades automatically.
+   PR for that upgrade alone, with its own review and test run. Until it
+   lands, accept the advisory in `.npm-audit-allowlist.json` (below).
 5. **Verify.** Re-run the audit and the full test suite before merging.
 
 **Do not run `npm audit fix --force`.** It performs major upgrades transitively
@@ -239,15 +253,40 @@ suppressed:
   [`.cargo/audit.toml`](.cargo/audit.toml) with a rationale and an acceptance
   date. Two advisories are accepted there today, both transitive under the
   pinned `soroban-sdk 20.0.0` and both unreachable from contract entrypoints.
-- **npm:** record the rationale in the PR that introduces the exception and
-  re-review it when the pinned dependency next moves.
+- **npm:** add an entry to `<workspace>/.npm-audit-allowlist.json`:
+
+  ```json
+  {
+    "id": "GHSA-xxxx-xxxx-xxxx",
+    "package": "affected-package",
+    "reason": "Why it cannot be fixed now and whether it is reachable",
+    "expires": "YYYY-MM-DD"
+  }
+  ```
+
+  `expires` must be at most 120 days out. An expired entry fails CI, and an
+  entry that no longer matches any advisory is reported as stale so it can be
+  removed. Entries match by advisory ID **and** package, so accepting an
+  advisory for one package does not hide it elsewhere.
 
 An entry in either place is a security decision with an owner and a review
 date, not a way to quiet the build.
 
+### License compliance
+
+`license-check.mjs` reads the declared license of every package in the
+lockfile. Dependencies licensed only under GPL, AGPL, SSPL, BUSL, Commons
+Clause, or `UNLICENSED` fail CI, because they are incompatible with
+distributing this MIT project. SPDX expressions are honoured: `(MIT OR GPL-3.0)`
+passes, `(MIT AND GPL-3.0)` fails. LGPL and MPL are allowed. Packages with no
+declared license produce a warning for manual review. A reviewed exception goes
+in `<workspace>/.license-allowlist.json` as `{ "packages": { "<name>": "<reason>" } }`.
+
 ### Secrets
 
-The audit workflow runs with `permissions: contents: read` and consumes no
-repository secrets. `npm ci --ignore-scripts` prevents dependency install
-scripts from executing in CI, so a malicious postinstall in a newly-published
-package cannot read the runner environment during a scan.
+The gate and license scripts consume no repository secrets and need no
+network access beyond the npm advisory API. `npm audit` reads the lockfile, so
+the `shared/` checks and the weekly scan run without installing anything; when
+an install is needed for `npm outdated`, it uses `npm ci --ignore-scripts` so a
+malicious postinstall in a newly-published package cannot read the runner
+environment.

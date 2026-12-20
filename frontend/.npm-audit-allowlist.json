@@ -1,0 +1,17 @@
+{
+  "$comment": "Reviewed high/critical npm advisories that can only be fixed by a planned major upgrade. Enforced by .github/scripts/npm-audit-gate.mjs (#1607). Each entry expires; an expired entry fails CI. See SECURITY.md § Dependency remediation workflow.",
+  "advisories": [
+    {
+      "id": "GHSA-qr28-fpjm-wq7f",
+      "package": "decode-uri-component",
+      "reason": "Quadratic replacement DoS in decode-uri-component 0.2.x, reached only through @walletconnect/web3-provider 1.x (deprecated) -> query-string 6. The fixed 0.5.1 is ESM-only and cannot be forced under query-string 6. Fix: migrate lib/wallet-adapters/walletconnect.ts to WalletConnect v2 (@walletconnect/ethereum-provider).",
+      "expires": "2027-03-20"
+    },
+    {
+      "id": "GHSA-x8j4-g9rr-8j87",
+      "package": "react-router",
+      "reason": "ReDoS in matchPath trailing-slash handling; route patterns are static and defined in code, inputs are the browser's own URL (client-side only). Fixed only in react-router 7 (major upgrade of react-router-dom).",
+      "expires": "2027-03-20"
+    }
+  ]
+}

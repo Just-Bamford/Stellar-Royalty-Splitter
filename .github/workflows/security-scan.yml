@@ -44,6 +44,7 @@ jobs:
         continue-on-error: true
         run: cargo install cargo-audit --locked && cargo audit || true
 
+      # Full advisory picture (all severities) for the weekly report.
       - name: Run npm audit (backend)
         continue-on-error: true
         working-directory: backend
@@ -53,3 +54,32 @@ jobs:
         continue-on-error: true
         working-directory: frontend
         run: npm audit --audit-level=moderate || true
+
+      # Same blocking gate CI uses (#1607). On the weekly run this catches
+      # advisories published since the last merge, and allowlist entries that
+      # have expired, even when no PR is open. Fails the step (visible in the
+      # run summary) without blocking the rest of the scan.
+      - name: High/critical gate and license check (all JS workspaces)
+        continue-on-error: true
+        run: |
+          status=0
+          for ws in backend frontend shared; do
+            echo "::group::$ws"
+            (cd "$ws" && node ../.github/scripts/npm-audit-gate.mjs --allowlist .npm-audit-allowlist.json) || status=1
+            (cd "$ws" && node ../.github/scripts/license-check.mjs --lockfile package-lock.json) || status=1
+            echo "::endgroup::"
+          done
+          exit $status
+
+      # Monthly-update tracking (#1607): Dependabot is disabled for this repo,
+      # so the weekly scan publishes what is behind for maintainers to batch.
+      - name: Outdated dependencies report
+        continue-on-error: true
+        run: |
+          for ws in backend frontend shared; do
+            echo "### $ws — outdated dependencies" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            # npm outdated compares against installed versions, so install from the lockfile first.
+            (cd "$ws" && npm ci --ignore-scripts --no-audit --no-fund >/dev/null 2>&1 && npm outdated 2>&1 | head -n 60) >> "$GITHUB_STEP_SUMMARY" || true
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          done

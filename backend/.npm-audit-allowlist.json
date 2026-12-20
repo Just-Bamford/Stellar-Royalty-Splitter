@@ -1,0 +1,53 @@
+{
+  "$comment": "Reviewed high/critical npm advisories that can only be fixed by a planned major upgrade. Enforced by .github/scripts/npm-audit-gate.mjs (#1607). Each entry expires; an expired entry fails CI. See SECURITY.md § Dependency remediation workflow.",
+  "advisories": [
+    {
+      "id": "GHSA-q7rr-3cgh-j5r3",
+      "package": "@opentelemetry/sdk-node",
+      "reason": "Prometheus exporter crash on malformed HTTP request. Not reachable in the shipped configuration: tracing.js passes only an OTLP/HTTP traceExporter to NodeSDK, so the Prometheus metric reader starts only if OTEL_METRICS_EXPORTER=prometheus is set (it is not set anywhere in this repo; metrics are served by prom-client). Fix requires @opentelemetry/sdk-node 0.2xx (major).",
+      "expires": "2027-03-20"
+    },
+    {
+      "id": "GHSA-q7rr-3cgh-j5r3",
+      "package": "@opentelemetry/exporter-prometheus",
+      "reason": "Transitive under @opentelemetry/sdk-node; same rationale as the sdk-node entry.",
+      "expires": "2027-03-20"
+    },
+    {
+      "id": "GHSA-q7rr-3cgh-j5r3",
+      "package": "@opentelemetry/auto-instrumentations-node",
+      "reason": "Pulls in the same unused Prometheus exporter. Fix requires auto-instrumentations-node 0.75+ (major, must move with sdk-node).",
+      "expires": "2027-03-20"
+    },
+    {
+      "id": "GHSA-45rx-2jwx-cxfr",
+      "package": "@opentelemetry/propagator-jaeger",
+      "reason": "DoS in JaegerPropagator header parsing. Not reachable in the shipped configuration: NodeSDK defaults to the W3C tracecontext,baggage propagators; Jaeger is used only if OTEL_PROPAGATORS includes jaeger (not set in this repo). Fix arrives with the sdk-node major upgrade.",
+      "expires": "2027-03-20"
+    },
+    {
+      "id": "GHSA-7mx3-vvmw-hjmv",
+      "package": "@graphql-tools/utils",
+      "reason": "Prototype pollution in the @graphql-tools/utils 9.x copy pinned by @apollo/server 4 (end-of-life). The project's own @graphql-tools/schema already resolves the fixed 12.1.x. Fix: migrate graphql.js to @apollo/server 5 (major).",
+      "expires": "2027-03-20"
+    },
+    {
+      "id": "GHSA-mrhx-c7xc-m3w5",
+      "package": "zod",
+      "reason": "Memory exhaustion validating oversized constrained collections. Mitigated: express.json enforces MAX_REQUEST_BODY_SIZE (10kb default) before any schema runs. Fix requires zod 4 (major; 30 schema modules to migrate).",
+      "expires": "2027-03-20"
+    },
+    {
+      "id": "GHSA-v53p-9fqp-m79j",
+      "package": "nodemailer",
+      "reason": "Quadratic backtracking in addressparser. Reachable in principle: dispute notifications and digest subscriptions send to contributor-supplied addresses. Exposure is bounded by MAX_REQUEST_BODY_SIZE (10kb) on the request that stores the address. Fix requires nodemailer 10.x (major); prioritise this upgrade.",
+      "expires": "2027-03-20"
+    },
+    {
+      "id": "GHSA-prgh-xp8r-p3m5",
+      "package": "nodemailer",
+      "reason": "O(n^2) addressparser on comment-joined addresses; same exposure and upgrade path as GHSA-v53p-9fqp-m79j.",
+      "expires": "2027-03-20"
+    }
+  ]
+}
