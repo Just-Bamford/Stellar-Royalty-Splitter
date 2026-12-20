@@ -4,7 +4,26 @@
   "extends": ["eslint:recommended", "prettier"],
   "rules": {
     "no-unused-vars": ["warn", { "argsIgnorePattern": "^_" }],
-    "no-console": "off"
+    "no-console": "off",
+    "no-restricted-syntax": [
+      "error",
+      {
+        "selector": "CallExpression[callee.property.name=/^(prepare|exec)$/] > BinaryExpression[operator='+']",
+        "message": "Do not build SQL with string concatenation. Use ? placeholders and pass values to .run()/.get()/.all()."
+      },
+      {
+        "selector": "BinaryExpression[operator='+'] > Literal[value=/^\\s*(SELECT|INSERT|UPDATE|DELETE)\\s/i]",
+        "message": "Do not build SQL with string concatenation. Use ? placeholders and pass values to .run()/.get()/.all()."
+      },
+      {
+        "selector": "CallExpression[callee.property.name=/^(prepare|exec)$/] > TemplateLiteral MemberExpression[object.name='req']",
+        "message": "Never interpolate request data into SQL. Use ? placeholders and bind the value."
+      },
+      {
+        "selector": "CallExpression[callee.property.name=/^(prepare|exec)$/] > TemplateLiteral MemberExpression[object.object.name='req']",
+        "message": "Never interpolate request data into SQL. Use ? placeholders and bind the value."
+      }
+    ]
   },
   "ignorePatterns": [
     "tests/backup.test.js",
