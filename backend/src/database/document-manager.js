@@ -348,6 +348,21 @@ export function getDocumentById(id) {
   return null;
 }
 
+// Column names cannot be bound as parameters, so only these known columns may
+// ever be interpolated into the UPDATE statement below.
+export const UPDATABLE_DOCUMENT_COLUMNS = new Set([
+  "title",
+  "doc_type",
+  "owner_address",
+  "contract_id",
+  "description",
+  "current_version",
+  "current_cid",
+  "signature_status",
+  "tags",
+  "is_archived",
+]);
+
 /**
  * Update Document metadata / status / version
  */
@@ -368,6 +383,7 @@ export function updateDocument(id, updates = {}) {
       const fields = [];
       const values = [];
       for (const [key, val] of Object.entries(updates)) {
+        if (!UPDATABLE_DOCUMENT_COLUMNS.has(key)) continue;
         fields.push(`${key} = ?`);
         values.push(key === "tags" && Array.isArray(val) ? JSON.stringify(val) : val);
       }
