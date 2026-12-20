@@ -27,10 +27,15 @@ export function resolveLevel(rawLevel = process.env.LOG_LEVEL) {
 
 const resolvedLevel = resolveLevel();
 
-const correlationIdFormat = winston.format((info) => {
+// Request context set by the correlation and request-logger middleware
+// (#1599). Fields already present on the entry are never overwritten.
+const CONTEXT_FIELDS = ["correlationId", "requestId", "userId", "walletAddress"];
+
+export const requestContextFormat = winston.format((info) => {
   const store = asyncLocalStorage.getStore();
-  if (store && store.correlationId) {
-    info.correlationId = store.correlationId;
+  if (!store) return info;
+  for (const field of CONTEXT_FIELDS) {
+    if (store[field] != null && info[field] == null) info[field] = store[field];
   }
   return info;
 });
@@ -54,7 +59,7 @@ class CentralizedLogTransport extends TransportStream {
 const logger = winston.createLogger({
   level: resolvedLevel,
   format: winston.format.combine(
-    correlationIdFormat(),
+    requestContextFormat(),
     winston.format.timestamp(),
     winston.format.errors({ stack: true }),
     winston.format.json(),

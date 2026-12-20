@@ -62,6 +62,7 @@ import { pluginsRouter } from "./routes/plugins.js";
 import { loadAllPlugins, startHotReload } from "./plugins/plugin-loader.js";
 import { attachRole } from "./middleware/rbac.js";
 import { attachRbacIdentity } from "./middleware/rbac-check.js";
+import { requestLogger, attachLogIdentity } from "./middleware/request-logger.js";
 import { permissionsRouter } from "./routes/permissions.js";
 import { csvImportRouter } from "./routes/csv-import.js";
 import { quickbooksRouter } from "./routes/accounting/quickbooks.js";
@@ -186,25 +187,14 @@ const app = express();
 const marketplaceDiscoveryRoutes = require('./routes/marketplaces/discovery');
 app.use('/api/v1/marketplaces', marketplaceDiscoveryRoutes);
 
-// Request correlation ID and logging middleware
+// Request correlation ID middleware
 app.use((req, res, next) => {
   const correlationId = req.headers["x-correlation-id"] || crypto.randomUUID();
   res.setHeader("X-Correlation-ID", correlationId);
   req.correlationId = correlationId;
 
   asyncLocalStorage.run({ correlationId }, () => {
-    const start = Date.now();
     res.on("finish", () => {
-      const duration = Date.now() - start;
-      const metadata = {
-        method: req.method,
-        path: req.originalUrl,
-        status: res.statusCode,
-        duration,
-      };
-      const log =
-        res.statusCode >= 500 ? logger.error : res.statusCode >= 400 ? logger.warn : logger.info;
-      log.call(logger, "request completed", metadata);
       if (res.statusCode >= 500) {
         const alert = evaluateLogAlerts({
           windowMinutes: process.env.LOG_ALERT_WINDOW_MINUTES,
@@ -216,6 +206,9 @@ app.use((req, res, next) => {
     next();
   });
 });
+
+// Request ID, duration, sizes and caller identity on every log line (#1599)
+app.use(requestLogger);
 
 // HTTP response time tracking, APM metrics, X-Response-Time header, and P95 latency alerts (#985)
 app.use(responseTimeMiddleware());
@@ -417,6 +410,7 @@ app.use("/api", (_req, res, next) => {
 // Attach RBAC role to every request (#572)
 app.use(attachRole);
 app.use(attachRbacIdentity);
+app.use(attachLogIdentity);
 
 // Resolve feature flags for every request (#1075)
 app.use(attachFeatureFlags);
