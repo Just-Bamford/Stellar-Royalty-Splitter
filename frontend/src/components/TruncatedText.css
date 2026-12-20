@@ -1,0 +1,79 @@
+/* Truncated text with an accessible full-text tooltip (#1611). */
+.truncated-text {
+  position: relative;
+  display: inline-flex;
+  align-items: baseline;
+  max-width: 100%;
+  min-width: 0;
+  vertical-align: bottom;
+}
+
+.truncated-text__value {
+  min-width: 0;
+}
+
+/* End truncation: the ellipsis is drawn by the browser. */
+.truncated-text__value--end {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.truncated-text--interactive {
+  cursor: help;
+  border-radius: 2px;
+}
+
+.truncated-text--interactive:focus-visible {
+  outline: 2px solid var(--accent-primary, #667eea);
+  outline-offset: 2px;
+}
+
+.truncated-text__tooltip {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 6px);
+  z-index: 1000;
+  width: max-content;
+  max-width: min(90vw, 28rem);
+  padding: 0.4rem 0.6rem;
+  border-radius: 6px;
+  background: #111827;
+  color: #f9fafb;
+  font-size: 0.75rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere; /* long addresses wrap instead of overflowing */
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2);
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 120ms ease;
+}
+
+.truncated-text__tooltip--open {
+  opacity: 1;
+  visibility: visible;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .truncated-text__tooltip {
+    transition: none;
+  }
+}
+
+/* Visually hidden, still read by screen readers. */
+.truncated-text__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}

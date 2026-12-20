@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { Notification, useNotifications } from "../context/NotificationContext";
 import "./NotificationCenter.css";
 import { formatDateTime } from "../utils/format";
+import { EmptyState } from "./EmptyState";
 
 type FilterType = "all" | "unread" | "archived" | Notification["type"];
 type SortOrder = "newest" | "oldest";
@@ -241,11 +242,30 @@ export function NotificationCenter() {
       </div>
 
       {filteredNotifications.length === 0 ? (
-        <div className="notification-empty">
-          <p>
-            {searchQuery ? "No matching notifications found." : "No notifications found."}
-          </p>
-        </div>
+        searchQuery.trim() || (filter !== "all" && filter !== "archived" && visibleNotifications.length > 0) ? (
+          <EmptyState
+            variant="no-results"
+            entityLabel="notifications"
+            query={searchQuery}
+            activeFilterCount={filter !== "all" && filter !== "archived" ? 1 : 0}
+            onClearSearch={() => setSearchQuery("")}
+            onClearFilters={() => {
+              setSearchQuery("");
+              setFilter("all");
+            }}
+            testId="notification-no-results"
+            compact
+          />
+        ) : (
+          <EmptyState
+            variant="empty"
+            entityLabel="notifications"
+            title="No notifications found."
+            description={filter === "archived" ? "Archived notifications will appear here." : "You're all caught up."}
+            testId="notification-empty"
+            compact
+          />
+        )
       ) : (
         <div className="notification-center-list">
           {Object.entries(groupedNotifications).map(

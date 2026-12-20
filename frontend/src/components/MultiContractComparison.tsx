@@ -3,6 +3,7 @@ import { api } from "../api";
 import { formatCurrency } from "../utils/format";
 import { useSettings } from "../context/SettingsContext";
 import "./MultiContractComparison.css";
+import { TruncatedText } from "./TruncatedText";
 
 interface ComparisonRow {
   contractId: string;
@@ -29,10 +30,6 @@ export function aggregateTotals(rows: ComparisonRow[]) {
       }),
       { totalDistributed: 0, primaryTotal: 0, secondaryTotal: 0 },
     );
-}
-
-function shortId(id: string) {
-  return `${id.slice(0, 8)}…${id.slice(-6)}`;
 }
 
 export const MultiContractComparison: React.FC<MultiContractComparisonProps> = ({
@@ -191,8 +188,8 @@ export const MultiContractComparison: React.FC<MultiContractComparisonProps> = (
                 key={row.contractId}
                 className={row.status === "error" ? "mcc-row-error" : ""}
               >
-                <td className="address-cell" title={row.contractId}>
-                  {shortId(row.contractId)}
+                <td className="address-cell">
+                  <TruncatedText text={row.contractId} mode="middle" head={8} tail={6} />
                 </td>
                 <td className="text-right font-medium">
                   {row.status === "error"

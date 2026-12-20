@@ -155,7 +155,7 @@ export function NotificationBell() {
                       {getNotificationIcon(notification.type)}
                     </span>
                     <div className="notification-text">
-                      <div className="notification-title">
+                      <div className="notification-title" title={notification.title}>
                         {notification.title}
                       </div>
                       <div className="notification-message">

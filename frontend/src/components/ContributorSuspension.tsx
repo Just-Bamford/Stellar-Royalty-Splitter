@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { api } from "../api";
 import "./ContributorSuspension.css";
+import { TruncatedText } from "./TruncatedText";
 
 type StatusEntry = {
   contractId: string;
@@ -208,21 +209,21 @@ export function ContributorSuspension({ contractId, walletAddress }: Contributor
               {entries.map((e) => (
                 <tr key={e.address}>
                   <td>
-                    <code className="cs-address" title={e.address}>
-                      {e.address.slice(0, 8)}…{e.address.slice(-6)}
+                    <code className="cs-address">
+                      <TruncatedText text={e.address} mode="middle" head={8} tail={6} />
                     </code>
                   </td>
                   <td>
                     <StatusBadge status={e.status} />
                   </td>
-                  <td className="cs-reason">{e.reason ?? "—"}</td>
+                  <td className="cs-reason" title={e.reason ?? undefined}>{e.reason ?? "—"}</td>
                   <td>
                     {e.updatedAt ? new Date(e.updatedAt).toLocaleDateString() : "—"}
                   </td>
                   <td>
                     {e.updatedBy ? (
-                      <code className="cs-address" title={e.updatedBy}>
-                        {e.updatedBy.slice(0, 8)}…{e.updatedBy.slice(-6)}
+                      <code className="cs-address">
+                        <TruncatedText text={e.updatedBy} mode="middle" head={8} tail={6} />
                       </code>
                     ) : (
                       "—"

@@ -13,6 +13,7 @@ import {
   type Proposal,
   type Vote
 } from "../services/snapshot";
+import { TruncatedText } from "./TruncatedText";
 
 export default function SnapshotVoting() {
   const [proposals, setProposals] = useState<Proposal[]>([]);
@@ -141,7 +142,7 @@ export default function SnapshotVoting() {
                   </span>
                 </div>
                 <div className="proposal-meta">
-                  <span>By {proposal.author.slice(0, 6)}...{proposal.author.slice(-4)}</span>
+                  <span>By <TruncatedText text={proposal.author} mode="middle" head={6} tail={4} /></span>
                   <span>
                     Ends: {new Date(proposal.end * 1000).toLocaleDateString()}
                   </span>
@@ -245,7 +246,7 @@ export default function SnapshotVoting() {
                 {votes.slice(0, 10).map((vote, index) => (
                   <div key={index} className="vote-item">
                     <span className="voter">
-                      {vote.voter.slice(0, 6)}...{vote.voter.slice(-4)}
+                      <TruncatedText text={vote.voter} mode="middle" head={6} tail={4} />
                     </span>
                     <span className="choice">
                       {selectedProposal.choices[vote.choice]}

@@ -1,5 +1,7 @@
 import React, { useState, useMemo, useEffect, useCallback } from "react";
 import "./DocumentManager.css";
+import { EmptyState } from "./EmptyState";
+import { TruncatedText } from "./TruncatedText";
 
 export type DocumentType =
   | "contract"
@@ -108,6 +110,19 @@ export const DocumentManager: React.FC<DocumentManagerProps> = ({
   const [startDate, setStartDate] = useState<string>("");
   const [endDate, setEndDate] = useState<string>("");
   const [collaboratorFilter, setCollaboratorFilter] = useState<string>("");
+
+  const hasActiveDocFilters = Boolean(
+    searchQuery.trim() || typeFilter !== "all" || statusFilter !== "all" || startDate || endDate || collaboratorFilter
+  );
+
+  function resetDocFilters() {
+    setSearchQuery("");
+    setTypeFilter("all");
+    setStatusFilter("all");
+    setStartDate("");
+    setEndDate("");
+    setCollaboratorFilter("");
+  }
 
   // Modals state
   const [showUploadModal, setShowUploadModal] = useState<boolean>(false);
@@ -659,19 +674,8 @@ export const DocumentManager: React.FC<DocumentManagerProps> = ({
               aria-label="End date filter"
             />
 
-            {(searchQuery || typeFilter !== "all" || statusFilter !== "all" || startDate || endDate || collaboratorFilter) && (
-              <button
-                type="button"
-                className="btn-secondary btn-sm"
-                onClick={() => {
-                  setSearchQuery("");
-                  setTypeFilter("all");
-                  setStatusFilter("all");
-                  setStartDate("");
-                  setEndDate("");
-                  setCollaboratorFilter("");
-                }}
-              >
+            {hasActiveDocFilters && (
+              <button type="button" className="btn-secondary btn-sm" onClick={resetDocFilters}>
                 Reset
               </button>
             )}
@@ -685,13 +689,33 @@ export const DocumentManager: React.FC<DocumentManagerProps> = ({
       {/* Document Table */}
       <section className="doc-table-wrapper" aria-label="Documents Catalog">
         {loading ? (
-          <div className="doc-empty-state">Loading documents...</div>
-        ) : documents.length === 0 ? (
-          <div className="doc-empty-state" data-testid="empty-docs-message">
-            <div className="doc-empty-icon">&#128196;</div>
-            <h3>No documents found</h3>
-            <p>Upload a contract, agreement, or proof to store it immutably on IPFS.</p>
+          <div className="doc-loading-state" role="status" aria-busy="true" data-testid="docs-loading">
+            <span className="doc-loading-spinner" aria-hidden="true" />
+            Loading documents…
           </div>
+        ) : documents.length === 0 ? (
+          hasActiveDocFilters ? (
+            <EmptyState
+              variant="no-results"
+              entityLabel="documents"
+              query={searchQuery}
+              activeFilterCount={
+                [typeFilter !== "all", statusFilter !== "all", startDate, endDate, collaboratorFilter].filter(Boolean).length
+              }
+              onClearSearch={() => setSearchQuery("")}
+              onClearFilters={resetDocFilters}
+              clearFiltersLabel="Clear all filters"
+              testId="empty-docs-message"
+            />
+          ) : (
+            <EmptyState
+              variant="empty"
+              entityLabel="documents"
+              title="No documents found"
+              description="Upload a contract, agreement, or proof to store it immutably on IPFS."
+              testId="empty-docs-message"
+            />
+          )
         ) : (
           <table className="doc-table" data-testid="documents-table">
             <thead>
@@ -735,7 +759,7 @@ export const DocumentManager: React.FC<DocumentManagerProps> = ({
                       className="cid-chip"
                       title="View on IPFS Gateway"
                     >
-                      {doc.current_cid.slice(0, 6)}...{doc.current_cid.slice(-4)} &#x2197;
+                      <TruncatedText text={doc.current_cid} mode="middle" head={6} tail={4} interactive={false} label="IPFS CID" /> &#x2197;
                     </a>
                   </td>
                   <td>
@@ -1100,7 +1124,7 @@ export const DocumentManager: React.FC<DocumentManagerProps> = ({
                       >
                         <div>
                           <span style={{ fontFamily: "monospace", fontWeight: 600 }}>
-                            {perm.collaborator_address.slice(0, 8)}...{perm.collaborator_address.slice(-6)}
+                            <TruncatedText text={perm.collaborator_address} mode="middle" head={8} tail={6} />
                           </span>
                           <span className={`badge badge-${perm.permission_level}`} style={{ marginLeft: "8px" }}>
                             {perm.permission_level}
@@ -1176,7 +1200,7 @@ export const DocumentManager: React.FC<DocumentManagerProps> = ({
                       >
                         <div style={{ display: "flex", justifyContent: "space-between" }}>
                           <span style={{ fontFamily: "monospace" }}>
-                            {sig.signer_address.slice(0, 10)}...{sig.signer_address.slice(-6)}
+                            <TruncatedText text={sig.signer_address} mode="middle" head={10} tail={6} />
                           </span>
                           <span className={`badge badge-${sig.status}`}>{sig.status}</span>
                         </div>
@@ -1198,7 +1222,7 @@ export const DocumentManager: React.FC<DocumentManagerProps> = ({
 
               {/* Sign Action */}
               <div style={{ marginTop: "16px", padding: "16px", background: "#f8fafc", borderRadius: "8px" }}>
-                <h4>Sign with Active Wallet ({currentUserAddress.slice(0, 8)}...)</h4>
+                <h4>Sign with Active Wallet (<TruncatedText text={currentUserAddress} mode="middle" head={8} tail={6} />)</h4>
                 <div style={{ display: "flex", gap: "10px", marginTop: "10px" }}>
                   <button
                     type="button"

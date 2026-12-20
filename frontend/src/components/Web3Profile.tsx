@@ -174,7 +174,7 @@ export default function Web3Profile({
         aria-label={name ?? truncate(address)}
       >
         <Avatar src={avatar} address={address} size="sm" alt="" />
-        <span className="web3-profile__name">
+        <span className="web3-profile__name" title={name ?? address}>
           {name ?? truncate(address)}
           {isVerified && (
             <span
@@ -206,7 +206,7 @@ export default function Web3Profile({
       <div className="web3-profile__body">
         {/* Primary name row */}
         <div className="web3-profile__name-row">
-          <span className="web3-profile__name">
+          <span className="web3-profile__name" title={name ?? address}>
             {name ?? truncate(address)}
           </span>
           {isVerified && (

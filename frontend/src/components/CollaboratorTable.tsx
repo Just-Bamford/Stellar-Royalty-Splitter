@@ -15,6 +15,8 @@ import {
   type CollaboratorExportItem,
 } from "../utils/export";
 import "./CollaboratorTable.css";
+import { EmptyState } from "./EmptyState";
+import { TruncatedText } from "./TruncatedText";
 
 interface Collaborator {
   address: string;
@@ -586,16 +588,19 @@ export default function CollaboratorTable({ contractId, refreshKey }: Props) {
 
       {/* ÔöÇÔöÇ Empty results message ÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇ */}
       {filtered.length === 0 ? (
-        <div className="collab-no-results">
-          <span className="collab-no-results-icon" aria-hidden="true">
-            ­ƒöÄ
-          </span>
-          <p>No collaborators match your current filters.</p>
-          <p style={{ fontSize: "0.75rem" }}>Try adjusting your search or filter criteria.</p>
-          <button type="button" className="collab-no-results-reset" onClick={clearAllFilters}>
-            Reset all filters
-          </button>
-        </div>
+        <EmptyState
+          variant="no-results"
+          entityLabel="collaborators"
+          query={search}
+          activeFilterCount={filterChips.length - (search ? 1 : 0)}
+          onClearSearch={() => {
+            setSearchInput("");
+            setSearch("");
+          }}
+          onClearFilters={clearAllFilters}
+          clearFiltersLabel="Clear all filters"
+          testId="collab-no-results"
+        />
       ) : (
         <table>
           <thead>
@@ -639,10 +644,10 @@ export default function CollaboratorTable({ contractId, refreshKey }: Props) {
                         }}
                       >
                         {names.has(c.address) ? (
-                          <span className="collab-name-text">{names.get(c.address)}</span>
+                          <span className="collab-name-text" title={names.get(c.address)}>{names.get(c.address)}</span>
                         ) : (
                           <span className="collab-name-text collab-name-text--unnamed">
-                            {c.address.slice(0, 8)}...{c.address.slice(-6)}
+                            <TruncatedText text={c.address} mode="middle" head={8} tail={6} />
                           </span>
                         )}
                         <span className="collab-name-edit-icon" aria-hidden="true">

@@ -1,6 +1,8 @@
 import React, { useState } from "react";
 import { useSocialStore, type ForumPost } from "../store/socialStore";
 import "./CommunityForum.css";
+import { EmptyState } from "./EmptyState";
+import { TruncatedText } from "./TruncatedText";
 
 interface CommunityForumProps {
   walletAddress: string | null;
@@ -194,11 +196,32 @@ export const CommunityForum: React.FC<CommunityForumProps> = ({
 
           <div className="forum-posts-list">
             {filteredPosts.length === 0 ? (
-              <div className="feed-empty-state">
-                <span style={{ fontSize: "2rem" }}>💬</span>
-                <h3>No discussions found</h3>
-                <p>Be the first to start a conversation in this topic!</p>
-              </div>
+              searchQuery.trim() ? (
+                <EmptyState
+                  variant="no-results"
+                  entityLabel="discussions"
+                  query={searchQuery}
+                  activeFilterCount={selectedCategory !== "all" ? 1 : 0}
+                  onClearSearch={() => setSearchQuery("")}
+                  onClearFilters={
+                    selectedCategory !== "all"
+                      ? () => {
+                          setSearchQuery("");
+                          setSelectedCategory("all");
+                        }
+                      : undefined
+                  }
+                  testId="forum-no-results"
+                />
+              ) : (
+                <EmptyState
+                  variant="empty"
+                  entityLabel="discussions"
+                  title="No discussions found"
+                  description="Be the first to start a conversation in this topic!"
+                  testId="forum-empty"
+                />
+              )
             ) : (
               filteredPosts.map((post) => {
                 const hasUpvoted = walletAddress ? post.upvotedBy.includes(walletAddress) : false;
@@ -372,7 +395,7 @@ export const CommunityForum: React.FC<CommunityForumProps> = ({
                             <div style={{ display: "flex", flexDirection: "column" }}>
                               <span style={{ fontWeight: 700, color: "#fff" }}>{user.username}</span>
                               <span style={{ fontSize: "0.75rem", color: "#9ca3af", fontFamily: "monospace" }}>
-                                {user.address.slice(0, 6)}...{user.address.slice(-4)}
+                                <TruncatedText text={user.address} mode="middle" head={6} tail={4} />
                               </span>
                             </div>
                           </div>

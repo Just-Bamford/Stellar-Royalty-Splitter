@@ -99,7 +99,7 @@ export function NotificationPanel({
               <div className="notification-item-content">
                 <div className="notification-item-title">{n.title}</div>
                 {n.message && (
-                  <div className="notification-item-message">{n.message}</div>
+                  <div className="notification-item-message" title={n.message}>{n.message}</div>
                 )}
                 <div className="notification-item-time">{timeAgo(n.created_at)}</div>
               </div>

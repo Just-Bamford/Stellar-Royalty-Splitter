@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { api } from "../api";
 import "./SystemHealthDashboard.css";
+import { TruncatedText } from "./TruncatedText";
 
 type HealthData = Awaited<ReturnType<typeof api.getHealth>>;
 
@@ -110,9 +111,7 @@ export function SystemHealthDashboard() {
                   <div className="health-card-meta">
                     <span className="health-label">Contract ID</span>
                     <span className="health-value health-value--mono">
-                      {health.contract.contractId
-                        ? `${health.contract.contractId.slice(0, 8)}…${health.contract.contractId.slice(-6)}`
-                        : "—"}
+                      <TruncatedText text={health.contract.contractId} mode="middle" head={8} tail={6} label="Contract ID" />
                     </span>
                   </div>
                   <div className="health-card-meta">

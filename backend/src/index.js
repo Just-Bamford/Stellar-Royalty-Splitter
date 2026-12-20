@@ -16,6 +16,7 @@ import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import logger, { asyncLocalStorage } from "./logger.js";
 import crypto from "crypto";
 import { resolveCorsOrigin } from "./cors-config.js";
+import { getRateLimitConfig } from "./rate-limit-config.js";
 import { verifySignatureMiddleware } from "./verify-signature.js";
 import { initializeRouter } from "./routes/initialize.js";
 import { distributeRouter } from "./routes/distribute.js";
@@ -39,7 +40,6 @@ import { startHealthMonitor, stopHealthMonitor } from "./database/health-monitor
 import { createGracefulShutdownHandler, shutdownMiddleware } from "./shutdown.js";
 import { adminRouter } from "./routes/admin.js";
 import { snapshotRouter } from "./routes/snapshots.js";
-import apiDocsRouter from "./routes/api-docs.js";
 import { communicationsRouter } from "./routes/communications.js";
 import { metricsRouter } from "./routes/metrics.js";
 import { applicationLogsRouter } from "./routes/application-logs.js";
@@ -233,9 +233,10 @@ app.use(capacityPlanner.middleware());
 // Security headers
 app.use(helmet());
 
-// Interactive API explorer (Swagger UI) and OpenAPI 3.0 spec (#api-docs).
+// Interactive API explorer (Swagger UI) and OpenAPI 3.0 spec (#api-docs, #1604).
 // Mounted before rate limiting so the explorer assets are always reachable.
-app.use("/api/docs", apiDocsRouter);
+// (A stub router used to be mounted here and shadowed the real Swagger UI.)
+app.use("/api/docs", docsRouter);
 
 // Distributed tracing ÔÇö creates per-request OTel spans, injects X-Trace-Id and X-Correlation-Id
 app.use(tracingMiddleware);
@@ -267,11 +268,12 @@ app.use(
   })
 );
 
-const RATE_LIMIT_WINDOW_MS = parseInt(process.env.RATE_LIMIT_WINDOW_MS ?? "60000");
-const RATE_LIMIT_WRITE_WINDOW_MS = parseInt(process.env.RATE_LIMIT_WRITE_WINDOW_MS ?? "60000");
-const RATE_LIMIT_SIMULATE_WINDOW_MS = parseInt(
-  process.env.RATE_LIMIT_SIMULATE_WINDOW_MS ?? process.env.RATE_LIMIT_WINDOW_MS ?? "60000"
-);
+// Limits come from src/rate-limit-config.js, which the OpenAPI spec also
+// reads, so the documented limits always match the enforced ones (#1604).
+const RATE_LIMITS = getRateLimitConfig();
+const RATE_LIMIT_WINDOW_MS = RATE_LIMITS.general.windowMs;
+const RATE_LIMIT_WRITE_WINDOW_MS = RATE_LIMITS.write.windowMs;
+const RATE_LIMIT_SIMULATE_WINDOW_MS = RATE_LIMITS.simulate.windowMs;
 
 // Public rate limiter: 100 req / 1 min per IP (skips /api/health)
 // Authenticated rate limiter: 1000 req / 1 min per API key
@@ -279,9 +281,9 @@ const generalLimiter = rateLimit({
   windowMs: RATE_LIMIT_WINDOW_MS,
   max: (req) => {
     if (req.headers["x-api-key"]) {
-      return parseInt(process.env.RATE_LIMIT_AUTH_MAX ?? "1000");
+      return RATE_LIMITS.general.authenticatedMax;
     }
-    return parseInt(process.env.RATE_LIMIT_MAX ?? "100");
+    return RATE_LIMITS.general.anonymousMax;
   },
   keyGenerator: (req) => req.headers["x-api-key"] || ipKeyGenerator(req.ip),
   standardHeaders: true,
@@ -310,7 +312,7 @@ const generalLimiter = rateLimit({
 // Write limiter: 10 req / configurable window per IP
 const writeLimiter = rateLimit({
   windowMs: RATE_LIMIT_WRITE_WINDOW_MS,
-  max: parseInt(process.env.RATE_LIMIT_WRITE_MAX ?? "10"),
+  max: RATE_LIMITS.write.max,
   standardHeaders: true,
   legacyHeaders: false,
   handler: (req, res) => {
@@ -328,8 +330,8 @@ const writeLimiter = rateLimit({
 // general limiter to prevent large DB scans at arbitrary scale.
 // Default: 30 req / 1 min per IP (env: RATE_LIMIT_READ_MAX).
 const readLimiter = rateLimit({
-  windowMs: parseInt(process.env.RATE_LIMIT_WINDOW_MS ?? "60000"),
-  max: parseInt(process.env.RATE_LIMIT_READ_MAX ?? "30"),
+  windowMs: RATE_LIMITS.read.windowMs,
+  max: RATE_LIMITS.read.max,
   keyGenerator: (req) => req.headers["x-api-key"] || ipKeyGenerator(req.ip),
   standardHeaders: true,
   legacyHeaders: false,
@@ -349,7 +351,7 @@ const readLimiter = rateLimit({
 // submit a transaction, so tune them independently from ordinary reads/writes.
 const simulateLimiter = rateLimit({
   windowMs: RATE_LIMIT_SIMULATE_WINDOW_MS,
-  max: parseInt(process.env.RATE_LIMIT_SIMULATE_MAX ?? "20"),
+  max: RATE_LIMITS.simulate.max,
   keyGenerator: (req) => req.headers["x-api-key"] || ipKeyGenerator(req.ip),
   standardHeaders: true,
   legacyHeaders: false,
@@ -511,7 +513,6 @@ app.use("/api/v1/tiers", tiersRouter);
 app.use("/api/v1/plugins", pluginsRouter);
 
 // API documentation (#587)
-app.use("/api/docs", docsRouter);
 app.use("/api/v1/docs", docsRouter);
 
 // CSV bulk import (#597)
@@ -631,10 +632,10 @@ app.use("/api/v1/carbon", writeLimiter);
 app.use("/api/v1", carbonRouter);
 
 // Admin operations (separate from /api/v1; protected by ADMIN_ROTATE_TOKEN)
-const RATE_LIMIT_ADMIN_WINDOW_MS = 60_000;
+const RATE_LIMIT_ADMIN_WINDOW_MS = RATE_LIMITS.admin.windowMs;
 const adminLimiter = rateLimit({
   windowMs: RATE_LIMIT_ADMIN_WINDOW_MS,
-  max: parseInt(process.env.RATE_LIMIT_ADMIN_MAX ?? "5"),
+  max: RATE_LIMITS.admin.max,
   standardHeaders: true,
   legacyHeaders: false,
   handler: (req, res) => {

@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from "react";
 import "./GovernancePortal.css";
+import { TruncatedText } from "./TruncatedText";
 
 export type GovProposalActionType =
   | "ChangeRoyaltyRate"
@@ -90,11 +91,6 @@ export const GovernancePortal: React.FC<GovernancePortalProps> = ({
   const [votingDurationDays, setVotingDurationDays] = useState(3);
 
   const now = Math.floor(Date.now() / 1000);
-
-  const formatAddress = (addr: string) => {
-    if (!addr || addr.length < 10) return addr;
-    return `${addr.slice(0, 6)}...${addr.slice(-4)}`;
-  };
 
   const filteredProposals = useMemo(() => {
     return proposals.filter((p) => {
@@ -259,7 +255,7 @@ export const GovernancePortal: React.FC<GovernancePortalProps> = ({
           <span className="stat-label">Your Token Balance</span>
           <span className="stat-value">{Number(userBalance).toLocaleString()} GOV</span>
           <span className="stat-sub">
-            {delegate ? `Delegated to ${formatAddress(delegate)}` : "Direct power"}
+            {delegate ? <>Delegated to <TruncatedText text={delegate} mode="middle" head={6} tail={4} /></> : "Direct power"}
           </span>
         </div>
         <div className="gov-stat-card">
@@ -327,7 +323,7 @@ export const GovernancePortal: React.FC<GovernancePortalProps> = ({
                     )}
                   </div>
                   <div style={{ fontSize: "0.85rem", color: "#9ca3af" }}>
-                    Proposer: {formatAddress(prop.proposer)}
+                    Proposer: <TruncatedText text={prop.proposer} mode="middle" head={6} tail={4} />
                   </div>
                 </div>
 

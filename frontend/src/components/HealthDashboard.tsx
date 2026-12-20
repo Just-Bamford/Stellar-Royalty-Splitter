@@ -5,6 +5,7 @@
 import { useState, useCallback } from "react";
 import { HealthHistoryEntry, SLAStats, HealthComponent } from "../api";
 import { useHealth, useHealthHistory, useHealthSla } from "../hooks/queries/useHealth";
+import { TruncatedText } from "./TruncatedText";
 
 const STATUS_COLORS: Record<string, { bg: string; text: string; dot: string }> = {
   healthy:        { bg: "var(--color-success-bg, #d1fae5)",  text: "var(--color-success, #065f46)",  dot: "#10b981" },
@@ -368,7 +369,7 @@ export function HealthDashboard() {
             <span>DB version: <strong style={{ color: "var(--color-text, #111827)" }}>v{health.dbVersion}</strong></span>
             {health.contract.contractId && (
               <span>Contract: <strong style={{ color: "var(--color-text, #111827)", fontFamily: "monospace", fontSize: "0.8rem" }}>
-                {health.contract.contractId.slice(0, 8)}…{health.contract.contractId.slice(-6)}
+                <TruncatedText text={health.contract.contractId} mode="middle" head={8} tail={6} />
               </strong></span>
             )}
           </div>

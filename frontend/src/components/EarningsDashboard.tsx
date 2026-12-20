@@ -27,6 +27,9 @@ import { useKeyboardMenu } from "../hooks/useKeyboardMenu";
 import { AdvancedAnalyticsDashboard } from "./AdvancedAnalyticsDashboard";
 import "./EarningsDashboard.css";
 import type { TransactionRecord } from "../api";
+import { EmptyState } from "./EmptyState";
+import { TruncatedText } from "./TruncatedText";
+import { middleEllipsis } from "../utils/truncate";
 
 export interface CollaboratorEarning {
   address: string;
@@ -281,8 +284,8 @@ export const EarningsDashboard: React.FC<EarningsDashboardProps> = ({
         onChange={(e) => setSelectedContract(e.target.value)}
       >
         {selectableContracts.map((id) => (
-          <option key={id} value={id}>
-            {`${id.slice(0, 8)}…${id.slice(-6)}`}
+          <option key={id} value={id} title={id}>
+            {middleEllipsis(id, 8, 6)}
           </option>
         ))}
         {selectableContracts.length > 1 && (
@@ -602,8 +605,8 @@ export const EarningsDashboard: React.FC<EarningsDashboardProps> = ({
                     <tr key={c.address} className={isConnectedUser ? "highlight-user-row" : ""}>
                       <td className="address-cell" data-label="Collaborator Address">
                         <div className="address-wrapper">
-                          <span className="address-text" title={c.address}>
-                            {c.address.slice(0, 10)}...{c.address.slice(-6)}
+                          <span className="address-text">
+                            <TruncatedText text={c.address} mode="middle" head={10} tail={6} />
                           </span>
                           {isConnectedUser && <span className="you-badge">You</span>}
                           <CopyButton value={c.address} label="address" size="sm" />
@@ -630,7 +633,24 @@ export const EarningsDashboard: React.FC<EarningsDashboardProps> = ({
               ) : (
                 <tr>
                   <td colSpan={6} className="table-empty">
-                    {searchQuery ? "No collaborators match your search query." : "No collaborator earnings found for this contract."}
+                    {searchQuery.trim() ? (
+                      <EmptyState
+                        variant="no-results"
+                        entityLabel="collaborators"
+                        query={searchQuery}
+                        onClearSearch={() => setSearchQuery("")}
+                        testId="earnings-no-results"
+                        compact
+                      />
+                    ) : (
+                      <EmptyState
+                        variant="empty"
+                        entityLabel="collaborator earnings"
+                        title="No collaborator earnings found for this contract."
+                        testId="earnings-empty"
+                        compact
+                      />
+                    )}
                   </td>
                 </tr>
               )}
@@ -724,8 +744,8 @@ export const EarningsDashboard: React.FC<EarningsDashboardProps> = ({
                       <td data-label="Transaction Hash" className="text-right">
                         {p.txHash ? (
                           <div className="tx-hash-wrapper">
-                            <span className="tx-hash" title={p.txHash}>
-                              {p.txHash.slice(0, 8)}...{p.txHash.slice(-6)}
+                            <span className="tx-hash">
+                              <TruncatedText text={p.txHash} mode="middle" head={8} tail={6} />
                             </span>
                             <CopyButton value={p.txHash} label="transaction hash" size="sm" />
                           </div>

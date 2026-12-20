@@ -247,8 +247,8 @@ describe("TransactionHistory filtering and search (#754)", () => {
     fireEvent.change(searchInput, { target: { value: "GBOB" } });
 
     await waitFor(() => {
-      expect(screen.getByTitle(txB.initiatorAddress)).toBeTruthy();
-      expect(screen.queryByTitle(txA.initiatorAddress)).toBeNull();
+      expect(screen.getByText(`Initiator: ${txB.initiatorAddress}`, { selector: ".truncated-text__sr" })).toBeTruthy();
+      expect(screen.queryByText(`Initiator: ${txA.initiatorAddress}`, { selector: ".truncated-text__sr" })).toBeNull();
     });
   });
 
@@ -264,14 +264,14 @@ describe("TransactionHistory filtering and search (#754)", () => {
     fireEvent.change(searchInput, { target: { value: "GBOB" } });
 
     await waitFor(() => {
-      expect(screen.queryByTitle(txA.initiatorAddress)).toBeNull();
+      expect(screen.queryByText(`Initiator: ${txA.initiatorAddress}`, { selector: ".truncated-text__sr" })).toBeNull();
     });
 
     fireEvent.click(screen.getByText("Reset all filters"));
 
     await waitFor(() => {
-      expect(screen.getByTitle(txA.initiatorAddress)).toBeTruthy();
-      expect(screen.getByTitle(txB.initiatorAddress)).toBeTruthy();
+      expect(screen.getByText(`Initiator: ${txA.initiatorAddress}`, { selector: ".truncated-text__sr" })).toBeTruthy();
+      expect(screen.getByText(`Initiator: ${txB.initiatorAddress}`, { selector: ".truncated-text__sr" })).toBeTruthy();
     });
   });
 });

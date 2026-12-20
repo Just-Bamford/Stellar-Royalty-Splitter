@@ -94,7 +94,9 @@ describe("WalletConnect Component", () => {
       />,
     );
 
-    expect(screen.getByText("GAAZI4...CWNA")).toBeInTheDocument();
+    // #1611: middle truncation with a single ellipsis; full address on hover.
+    expect(screen.getByText("GAAZI4…CWNA")).toBeInTheDocument();
+    expect(screen.getByTitle(ADDRESS)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /disconnect/i })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /disconnect/i }));

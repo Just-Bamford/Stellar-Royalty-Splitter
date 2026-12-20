@@ -8,6 +8,8 @@ import { getStellarExpertTxUrl, formatTxHash } from "../lib/explorer";
 import { useNetwork } from "../context/NetworkContext";
 import { ListSkeleton } from "./Skeleton";
 import { useTransactionHistory } from "../hooks/queries/useTransactionHistory";
+import { EmptyState } from "./EmptyState";
+import { TruncatedText } from "./TruncatedText";
 
 interface TransactionHistoryProps {
   contractId: string;
@@ -116,6 +118,16 @@ export const TransactionHistory: React.FC<TransactionHistoryProps> = ({
     searchQuery !== "" ||
     tokenFilter !== "" ||
     categoryFilter !== "";
+
+  // Filters other than the free-text search, for the no-results message.
+  const activeFilterCount = [
+    filters.type,
+    filters.recipient,
+    filters.startDate,
+    filters.endDate,
+    tokenFilter,
+    categoryFilter,
+  ].filter((v) => v !== "").length;
 
   function handleSelectTxHash(hash: string | null) {
     if (onSelectTxHash) {
@@ -308,8 +320,6 @@ export const TransactionHistory: React.FC<TransactionHistoryProps> = ({
     catch { return dateString; }
   };
 
-  const truncateAddress = (address: string) =>
-    `${address.slice(0, 6)}...${address.slice(-4)}`;
 
   if (activeTxHash) {
     return (
@@ -542,19 +552,31 @@ export const TransactionHistory: React.FC<TransactionHistoryProps> = ({
         </>
       )}
 
-      {transactions.length > 0 && displayedTransactions.length === 0 && !loading && (
-        <div className="empty-state" data-testid="history-empty-state">
-          No transactions match the active filters.
-        </div>
+      {((transactions.length > 0 && displayedTransactions.length === 0) ||
+        (transactions.length === 0 && hasActiveFilters)) &&
+        !loading && (
+          <EmptyState
+            variant="no-results"
+            entityLabel="transactions"
+            query={searchQuery}
+            activeFilterCount={activeFilterCount}
+            onClearSearch={() => setSearchQuery("")}
+            onClearFilters={resetFilters}
+            clearFiltersLabel="Clear all filters"
+            testId="history-empty-state"
+          />
+        )}
+
+      {transactions.length === 0 && !hasActiveFilters && !loading && (
+        <EmptyState
+          variant="empty"
+          entityLabel="transactions"
+          description="Distributions and other contract transactions will appear here."
+          testId="history-empty-state"
+        />
       )}
 
-      {transactions.length === 0 && !loading && (
-        <div className="empty-state" data-testid="history-empty-state">
-          {hasActiveFilters
-            ? "No transactions match the active filters."
-            : "No transactions yet"}
-        </div>
-      )}
+
 
       {transactions.length > 0 && displayedTransactions.length > 0 && (
         <>
@@ -584,7 +606,7 @@ export const TransactionHistory: React.FC<TransactionHistoryProps> = ({
                       </span>
                       <span className="tx-type">{getTypeLabel(tx.type)}</span>
                     </td>
-                    <td title={tx.initiatorAddress}>{truncateAddress(tx.initiatorAddress)}</td>
+                    <td className="tx-initiator-cell"><TruncatedText text={tx.initiatorAddress} mode="middle" head={6} tail={4} label="Initiator" data-testid="tx-initiator" /></td>
                     <td>{tx.requestedAmount ? formatNumber(tx.requestedAmount) : "—"}</td>
                     <td
                       className="tx-hash-cell"
