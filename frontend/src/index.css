@@ -412,6 +412,11 @@ td:last-child {
   flex-shrink: 0;
 }
 
+:is(a, button, input, textarea, select, summary, [tabindex]):focus-visible {
+  outline: 3px solid var(--accent-primary, #667eea);
+  outline-offset: 2px;
+}
+
 .input-wrapper {
   position: relative;
   display: flex;

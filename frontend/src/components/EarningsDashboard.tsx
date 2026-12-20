@@ -23,6 +23,7 @@ import { useCollaborators } from "../hooks/queries/useCollaborators";
 import { useRoyaltyStats } from "../hooks/queries/useRoyaltyStats";
 import { useTransactionHistory } from "../hooks/queries/useTransactionHistory";
 import { useSecondarySales } from "../hooks/queries/useSecondarySales";
+import { useKeyboardMenu } from "../hooks/useKeyboardMenu";
 import { AdvancedAnalyticsDashboard } from "./AdvancedAnalyticsDashboard";
 import "./EarningsDashboard.css";
 import type { TransactionRecord } from "../api";
@@ -112,6 +113,12 @@ export const EarningsDashboard: React.FC<EarningsDashboardProps> = ({
   // #770: multi-format export (PDF/CSV/JSON) of the earnings dashboard.
   const dashboardRef = useRef<HTMLDivElement>(null);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const {
+    triggerRef: exportTriggerRef,
+    menuRef: exportMenuRef,
+    onTriggerKeyDown: onExportTriggerKeyDown,
+    onMenuKeyDown: onExportMenuKeyDown,
+  } = useKeyboardMenu(exportMenuOpen, setExportMenuOpen);
   const [exporting, setExporting] = useState<"pdf" | "csv" | "json" | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
 
@@ -430,17 +437,24 @@ export const EarningsDashboard: React.FC<EarningsDashboardProps> = ({
         {contractSelector}
         <div className="export-dashboard" data-testid="export-dashboard">
           <button
+            ref={exportTriggerRef}
             type="button"
             className="export-dashboard-btn"
             onClick={() => setExportMenuOpen((open) => !open)}
             aria-haspopup="true"
             aria-expanded={exportMenuOpen}
+            onKeyDown={onExportTriggerKeyDown}
             disabled={exporting !== null}
           >
             {exporting ? `Exporting ${exporting.toUpperCase()}…` : "⬇️ Export"}
           </button>
           {exportMenuOpen && (
-            <div className="export-dashboard-menu" role="menu">
+            <div
+              ref={exportMenuRef}
+              className="export-dashboard-menu"
+              role="menu"
+              onKeyDown={onExportMenuKeyDown}
+            >
               <button type="button" role="menuitem" onClick={() => void handleExportPDF()}>
                 Export as PDF
               </button>
