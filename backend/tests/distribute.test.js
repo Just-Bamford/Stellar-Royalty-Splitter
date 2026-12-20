@@ -66,11 +66,12 @@ await jest.unstable_mockModule("../src/logger.js", () => ({
 
 const recordTransaction = jest.fn(() => "tx-456");
 const recordTransactionFee = jest.fn();
+const addAuditLog = jest.fn();
 
 await jest.unstable_mockModule("../src/database/index.js", () => ({
   recordTransaction,
   recordTransactionFee,
-  addAuditLog: jest.fn(),
+  addAuditLog,
   initializeDatabase: jest.fn(),
   getMigrationVersion: jest.fn(() => 1),
 }));
@@ -90,6 +91,7 @@ await jest.unstable_mockModule("../src/websocket.js", () => ({
 const { distributeRouter } = await import("../src/routes/distribute.js");
 const { resetMetrics } = await import("../src/metrics.js");
 const { notFoundHandler, errorHandler } = await import("../src/error-response.js");
+const { resetDeferredPayments } = await import("../src/services/minimum-payment-threshold.js");
 
 const app = express();
 app.use(express.json({ limit: "10kb" }));
@@ -108,6 +110,7 @@ describe("POST /api/v1/distribute", () => {
     jest.clearAllMocks();
     runHook.mockImplementation(async () => []);
     resetMetrics();
+    resetDeferredPayments();
   });
 
   test("happy path — returns xdr and transactionId", async () => {
@@ -174,6 +177,29 @@ describe("POST /api/v1/distribute", () => {
 
     expect(res.status).toBe(200);
     expect(recordTransactionFee).toHaveBeenCalledWith("tx-456", CONTRACT, "12345");
+  });
+
+  test("defers payments below the minimum threshold and records an audit trail", async () => {
+    const res = await request(app)
+      .post("/api/v1/distribute")
+      .send({ ...validBody, amount: "500000" });
+
+    expect(res.status).toBe(200);
+    expect(res.body.deferred).toBe(true);
+    expect(res.body.skipped).toEqual([
+      expect.objectContaining({
+        address: WALLET,
+        reason: expect.stringContaining("minimum threshold"),
+      }),
+    ]);
+    expect(retryBuildTx).not.toHaveBeenCalled();
+    expect(recordTransaction).not.toHaveBeenCalled();
+    expect(addAuditLog).toHaveBeenCalledWith(
+      CONTRACT,
+      "payment_deferred",
+      WALLET,
+      expect.objectContaining({ thresholdStroops: "1000000" }),
+    );
   });
 
   test("broadcasts distribution_pending, not distribution_completed, once the XDR is built (#1177)", async () => {

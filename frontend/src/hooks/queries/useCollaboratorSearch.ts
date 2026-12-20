@@ -189,7 +189,7 @@ export function filterAndSortCollaborators(
         return (aTime - bTime) * dir;
       }
       case "address":
-        return a.address.localeCompare(b.address) * dir;
+        return a.address.toLowerCase().localeCompare(b.address.toLowerCase()) * dir;
       case "share":
         return (a.basisPoints - b.basisPoints) * dir;
       default:

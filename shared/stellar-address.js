@@ -6,7 +6,7 @@ export const INVALID_STELLAR_ACCOUNT_ADDRESS_MESSAGE =
   "Must be a valid Stellar account address (G..., 56 chars)";
 
 export function normalizeStellarAccountAddress(value) {
-  return typeof value === "string" ? value.trim() : "";
+  return typeof value === "string" ? value.trim().toUpperCase() : "";
 }
 
 export function isValidStellarAccountAddress(value) {

@@ -102,14 +102,14 @@ const SIGNED_PERCENTAGE_RE = /^-(\d+(\.\d*)?|\.\d+)$/;
  * Returns null for empty strings, an error message otherwise.
  */
 export function getPercentageValidationError(value: string): string | null {
-  if (!value) return "Percentage is required.";
+  if (!value) return "Rate must be between 0 and 100%";
   if (SIGNED_PERCENTAGE_RE.test(value))
-    return "Percentage must be between 0 and 100.";
-  if (!PERCENTAGE_INPUT_RE.test(value)) return "Percentage must be a number.";
+    return "Rate must be between 0 and 100%";
+  if (!PERCENTAGE_INPUT_RE.test(value)) return "Rate must be between 0 and 100%";
 
   const num = Number(value);
-  if (Number.isNaN(num)) return "Percentage must be a number.";
-  if (num < 0 || num > 100) return "Percentage must be between 0 and 100.";
+  if (Number.isNaN(num)) return "Rate must be between 0 and 100%";
+  if (num < 0 || num > 100) return "Rate must be between 0 and 100%";
   return null;
 }
 

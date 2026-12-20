@@ -2,7 +2,7 @@ import { Router } from "express";
 import { addressToScVal, getRecommendedFee } from "../stellar.js";
 import { validate, distributeSchema } from "../validation.js";
 import { buildAndRecordTransaction } from "./_shared.js";
-import { recordTransactionFee } from "../database/index.js";
+import { recordTransactionFee, addAuditLog } from "../database/index.js";
 import { deduplicationMiddleware, idempotencyMiddleware } from "../idempotency.js";
 import {
   recordDistributeCall,
@@ -17,6 +17,14 @@ import logger from "../logger.js";
 import { tieredLimiters } from "../middleware/tieredRateLimit.js";
 import { broadcastToContract } from "../websocket.js";
 import { runHook } from "../plugins/plugin-framework.js";
+import {
+  evaluatePayments,
+  getMinimumPaymentThresholdStroops,
+  getDeferredPayments,
+  isPaymentBelowThreshold,
+  deferPayment,
+  STROOPS_PER_XLM,
+} from "../services/minimum-payment-threshold.js";
 
 export const distributeRouter = Router();
 
@@ -39,6 +47,45 @@ distributeRouter.post(
   async (req, res, next) => {
     try {
       const { contractId, walletAddress, tokenId } = req.body;
+      const threshold = getMinimumPaymentThresholdStroops();
+      let payoutEvaluation = null;
+
+      if (Array.isArray(req.body.payouts)) {
+        payoutEvaluation = evaluatePayments(contractId, req.body.payouts, threshold);
+      } else if (req.body.amount !== undefined) {
+        const amount = req.body.amount;
+        if (isPaymentBelowThreshold(amount, threshold)) {
+          const deferredAmount = deferPayment(contractId, walletAddress, amount);
+          payoutEvaluation = {
+            paid: [],
+            skipped: [{
+              address: walletAddress,
+              amountStroops: String(amount),
+              deferredAmountStroops: deferredAmount?.toString() ?? String(amount),
+              reason: `Payment is below the minimum threshold of ${Number(threshold) / Number(STROOPS_PER_XLM)} XLM`,
+            }],
+            deferred: getDeferredPayments(contractId),
+          };
+        }
+      }
+
+      if (payoutEvaluation?.skipped.length) {
+        addAuditLog(contractId, "payment_deferred", walletAddress, {
+          thresholdStroops: threshold.toString(),
+          skipped: payoutEvaluation.skipped,
+          deferred: payoutEvaluation.deferred,
+        });
+      }
+
+      if (payoutEvaluation && payoutEvaluation.skipped.length && payoutEvaluation.paid.length === 0) {
+        return res.status(200).json({
+          success: true,
+          deferred: true,
+          thresholdStroops: threshold.toString(),
+          skipped: payoutEvaluation.skipped,
+          deferredPayments: payoutEvaluation.deferred,
+        });
+      }
 
       // Distribution lifecycle (#745): "started" is logged here at the route
       // boundary; "simulation_built"/"failed" are logged inside
@@ -90,6 +137,8 @@ distributeRouter.post(
         timestamp: new Date().toISOString(),
         requestedAmount: req.body.requestedAmount ?? null,
         tokenId: req.body.tokenId ?? null,
+        skippedPayments: payoutEvaluation?.skipped ?? [],
+        deferredPayments: payoutEvaluation?.deferred ?? [],
       });
 
       // Plugin hook: afterDistribute — post-process after distribution is built (#998).
@@ -100,7 +149,13 @@ distributeRouter.post(
         },
       );
 
-      res.json({ xdr, transactionId });
+      res.json({
+        xdr,
+        transactionId,
+        thresholdStroops: threshold.toString(),
+        skippedPayments: payoutEvaluation?.skipped ?? [],
+        deferredPayments: payoutEvaluation?.deferred ?? [],
+      });
     } catch (err) {
       recordTransactionFailure();
       if (err.status) {

@@ -12,6 +12,7 @@ export const MAX_SALE_PRICE = 9_007_199_254_740_991; // Number.MAX_SAFE_INTEGER
 
 export const stellarAddress = z
   .string("Validation failed: walletAddress must be a string")
+  .transform((address) => address.trim().toUpperCase())
   .refine(isValidStellarAccountAddress, "Validation failed: Invalid Stellar address");
 
 export function isValidStellarAddress(addr) {
@@ -41,6 +42,24 @@ export const initializeSchema = z
     message: "collaborators and shares must be the same length",
   })
   .superRefine((d, ctx) => {
+    const seen = new Set();
+    for (const address of d.collaborators) {
+      const normalized = address.trim().toUpperCase();
+      if (seen.has(normalized)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["collaborators"],
+          message: `Duplicate collaborator: ${normalized}`,
+        });
+        continue;
+      }
+      seen.add(normalized);
+    }
+
+    if (seen.size !== d.collaborators.length) {
+      return;
+    }
+
     const actual = d.shares.reduce((a, b) => a + b, 0);
     if (actual !== 10000) {
       ctx.addIssue({
@@ -72,6 +91,13 @@ export const distributeSchema = z.object({
   walletAddress: stellarAddress,
   tokenId: contractAddress,
   amount: amountSchema.optional(),
+  payouts: z
+    .array(z.object({
+      address: stellarAddress,
+      amount: amountSchema,
+    }))
+    .max(MAX_COLLABORATORS)
+    .optional(),
 });
 
 // Soroban simulation footprint limits the practical size of a single ledger
@@ -366,6 +392,7 @@ export const referralAwardBonusSchema = z.object({
 export const AUDIT_ACTIONS = [
   "contract_initialized",
   "distribution_initiated",
+  "payment_deferred",
   "secondary_sale_recorded",
   "royalty_rate_set",
   "secondary_distribution_initiated",

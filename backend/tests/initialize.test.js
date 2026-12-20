@@ -121,6 +121,21 @@ describe("POST /api/v1/initialize", () => {
     expect(res.status).toBe(400);
   });
 
+  test("400 when collaborators are duplicates with different address case", async () => {
+    const res = await request(app)
+      .post("/api/v1/initialize")
+      .send({
+        ...validBody,
+        collaborators: [COLLAB1, COLLAB1.toLowerCase()],
+        shares: [5000, 5000],
+      });
+
+    expect(res.status).toBe(400);
+    expect(JSON.stringify(res.body)).toContain(`Duplicate collaborator: ${COLLAB1}`);
+    expect(isContractInitialized).not.toHaveBeenCalled();
+    expect(recordTransaction).not.toHaveBeenCalled();
+  });
+
   test("400 when collaborators array is empty", async () => {
     const res = await request(app)
       .post("/api/v1/initialize")
