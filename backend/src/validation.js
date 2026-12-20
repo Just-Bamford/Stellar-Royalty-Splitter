@@ -12,6 +12,7 @@ export const MAX_SALE_PRICE = 9_007_199_254_740_991; // Number.MAX_SAFE_INTEGER
 
 export const stellarAddress = z
   .string("Validation failed: walletAddress must be a string")
+  .transform((address) => address.trim().toUpperCase())
   .refine(isValidStellarAccountAddress, "Validation failed: Invalid Stellar address");
 
 export function isValidStellarAddress(addr) {
@@ -41,6 +42,24 @@ export const initializeSchema = z
     message: "collaborators and shares must be the same length",
   })
   .superRefine((d, ctx) => {
+    const seen = new Set();
+    for (const address of d.collaborators) {
+      const normalized = address.trim().toUpperCase();
+      if (seen.has(normalized)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["collaborators"],
+          message: `Duplicate collaborator: ${normalized}`,
+        });
+        continue;
+      }
+      seen.add(normalized);
+    }
+
+    if (seen.size !== d.collaborators.length) {
+      return;
+    }
+
     const actual = d.shares.reduce((a, b) => a + b, 0);
     if (actual !== 10000) {
       ctx.addIssue({

@@ -101,6 +101,30 @@ describe("initializeSchema — input size validation", () => {
     expect(result.error.issues[0].message).toMatch(/Invalid Stellar address/i);
   });
 
+  test("rejects duplicate collaborators regardless of address case", () => {
+    const result = initializeSchema.safeParse({
+      ...validBase,
+      collaborators: [WALLET, WALLET.toLowerCase()],
+      shares: [5000, 5000],
+    });
+    expect(result.success).toBe(false);
+    expect(result.error.issues.map((issue) => issue.message).join(" "))
+      .toContain(`Duplicate collaborator: ${WALLET}`);
+  });
+
+  test("normalizes collaborator addresses to uppercase", () => {
+    const lowercaseWallet = WALLET.toLowerCase();
+    const result = initializeSchema.safeParse({
+      ...validBase,
+      walletAddress: lowercaseWallet,
+      collaborators: [lowercaseWallet],
+      shares: [10000],
+    });
+    expect(result.success).toBe(true);
+    expect(result.data.walletAddress).toBe(WALLET);
+    expect(result.data.collaborators).toEqual([WALLET]);
+  });
+
   test("rejects basis point share exceeding 10000", () => {
     const result = initializeSchema.safeParse({
       ...validBase,
