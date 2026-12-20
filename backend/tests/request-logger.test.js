@@ -1,12 +1,15 @@
 import { jest, describe, test, expect, beforeEach } from "@jest/globals";
 import request from "supertest";
 import express from "express";
+import { AsyncLocalStorage } from "node:async_hooks";
 
 // Mock the logger so we can assert on what it receives without writing to stdout.
 const mockInfo = jest.fn();
+const mockWarn = jest.fn();
 
 await jest.unstable_mockModule("../src/logger.js", () => ({
-  default: { info: mockInfo, warn: jest.fn(), error: jest.fn() },
+  default: { info: mockInfo, warn: mockWarn, error: jest.fn() },
+  asyncLocalStorage: new AsyncLocalStorage(),
 }));
 
 const { requestLogger, safeHeaders } = await import("../src/middleware/request-logger.js");
@@ -101,7 +104,7 @@ describe("requestLogger middleware (#673)", () => {
 
     await request(app).get("/notfound");
 
-    const [, meta] = mockInfo.mock.calls[0];
+    const [, meta] = mockWarn.mock.calls[0];
     expect(meta.status).toBe(404);
   });
 });
