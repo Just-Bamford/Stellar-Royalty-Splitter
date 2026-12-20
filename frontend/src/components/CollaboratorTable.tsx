@@ -2,6 +2,7 @@ import { useEffect, useState, useRef, useCallback, useMemo } from "react";
 
 import { api } from "../api";
 import { useCollaborators } from "../hooks/queries/useCollaborators";
+import { useKeyboardMenu } from "../hooks/useKeyboardMenu";
 import { useAnalytics } from "../hooks/queries/useAnalytics";
 import { TableSkeleton } from "./Skeleton";
 import CollaboratorAllocationChart from "./CollaboratorAllocationChart";
@@ -100,6 +101,12 @@ export default function CollaboratorTable({ contractId, refreshKey }: Props) {
   const [sort, setSort] = useState<SortKey>("share");
   const [copied, setCopied] = useState<string | null>(null);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const {
+    triggerRef: exportTriggerRef,
+    menuRef: exportMenuRef,
+    onTriggerKeyDown: onExportTriggerKeyDown,
+    onMenuKeyDown: onExportMenuKeyDown,
+  } = useKeyboardMenu(exportMenuOpen, setExportMenuOpen);
 
   // ── debounced search ────────────────────────────────────────────────────────────
   const [searchInput, setSearchInput] = useState("");
@@ -500,17 +507,24 @@ export default function CollaboratorTable({ contractId, refreshKey }: Props) {
         {/* ÔöÇÔöÇ Export dropdown (#896) ÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇ */}
         <div className="collab-export-dropdown" data-testid="collab-export-dropdown">
           <button
+            ref={exportTriggerRef}
             type="button"
             className="collab-export-btn"
             onClick={() => setExportMenuOpen((open) => !open)}
             aria-haspopup="true"
             aria-expanded={exportMenuOpen}
+            onKeyDown={onExportTriggerKeyDown}
             aria-label="Export collaborator data"
           >
             Ô¼ç´©Å Export {isFiltered ? `(${filtered.length})` : ""}
           </button>
           {exportMenuOpen && (
-            <div className="collab-export-menu" role="menu">
+            <div
+              ref={exportMenuRef}
+              className="collab-export-menu"
+              role="menu"
+              onKeyDown={onExportMenuKeyDown}
+            >
               <button
                 type="button"
                 role="menuitem"

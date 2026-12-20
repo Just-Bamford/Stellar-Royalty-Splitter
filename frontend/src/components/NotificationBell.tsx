@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from "react";
 import { useNotifications, Notification } from "../context/NotificationContext";
 import { NotificationCenter } from "./NotificationCenter";
 import { formatDateTime } from "../utils/format";
+import { useKeyboardMenu } from "../hooks/useKeyboardMenu";
 import "./NotificationBell.css";
 
 export function NotificationBell() {
@@ -14,6 +15,16 @@ export function NotificationBell() {
   const [isOpen, setIsOpen] = useState(false);
   const [isCenterOpen, setIsCenterOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const {
+    triggerRef,
+    menuRef,
+    onTriggerKeyDown,
+    onMenuKeyDown,
+  } = useKeyboardMenu(
+    isOpen,
+    setIsOpen,
+    '[role="option"], button',
+  );
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -74,11 +85,13 @@ export function NotificationBell() {
   return (
     <div className="notification-bell-wrapper" ref={dropdownRef}>
       <button
+        ref={triggerRef}
         className="notification-bell-btn"
         onClick={() => setIsOpen(!isOpen)}
         aria-label={`Notifications${unreadCount > 0 ? `, ${unreadCount} unread` : ""}`}
         aria-expanded={isOpen}
         aria-haspopup="true"
+        onKeyDown={onTriggerKeyDown}
         type="button"
       >
         <span className="bell-icon" aria-hidden="true">
@@ -95,7 +108,12 @@ export function NotificationBell() {
       </button>
 
       {isOpen && (
-        <div className="notification-dropdown" role="menu">
+        <div
+          ref={menuRef}
+          className="notification-dropdown"
+          role="menu"
+          onKeyDown={onMenuKeyDown}
+        >
           <div className="notification-dropdown-header">
             <h3>Notifications</h3>
             {notifications.length > 0 && (

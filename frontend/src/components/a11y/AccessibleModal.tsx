@@ -1,4 +1,10 @@
-import React, { useEffect, useRef, useCallback } from 'react';
+import React, {
+  useEffect,
+  useRef,
+  useCallback,
+  useId,
+} from 'react';
+import './a11y.css';
 
 interface AccessibleModalProps {
   isOpen: boolean;
@@ -23,21 +29,51 @@ export const AccessibleModal: React.FC<AccessibleModalProps> = ({
 }) => {
   const modalRef = useRef<HTMLDivElement>(null);
   const previousActiveElement = useRef<Element | null>(null);
+  const onCloseRef = useRef(onClose);
+  const closeOnEscapeRef = useRef(closeOnEscape);
+  const previousOverflow = useRef('');
+  const titleId = useId();
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+    closeOnEscapeRef.current = closeOnEscape;
+  }, [closeOnEscape, onClose]);
 
   // Trap focus within modal
   const trapFocus = useCallback(
     (e: KeyboardEvent) => {
       if (!modalRef.current || e.key !== 'Tab') return;
 
-      const focusableElements = modalRef.current.querySelectorAll(
-        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+      const focusableElements = Array.from(
+        modalRef.current.querySelectorAll<HTMLElement>(
+          'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+        )
+      ).filter(
+        (element) =>
+          !element.hasAttribute('disabled') &&
+          element.getAttribute('aria-hidden') !== 'true'
       );
 
-      const firstElement = focusableElements[0] as HTMLElement;
-      const lastElement = focusableElements[focusableElements.length - 1] as HTMLElement;
+      const firstElement = focusableElements[0];
+      const lastElement = focusableElements[focusableElements.length - 1];
+
+      if (!firstElement || !lastElement) {
+        modalRef.current.focus();
+        e.preventDefault();
+        return;
+      }
+
+      if (!modalRef.current.contains(document.activeElement)) {
+        (e.shiftKey ? lastElement : firstElement).focus();
+        e.preventDefault();
+        return;
+      }
 
       if (e.shiftKey) {
-        if (document.activeElement === firstElement) {
+        if (
+          document.activeElement === firstElement ||
+          document.activeElement === modalRef.current
+        ) {
           lastElement.focus();
           e.preventDefault();
         }
@@ -54,12 +90,14 @@ export const AccessibleModal: React.FC<AccessibleModalProps> = ({
   // Handle escape key
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && closeOnEscape) {
-        onClose();
+      if (e.key === 'Escape' && closeOnEscapeRef.current) {
+        e.preventDefault();
+        e.stopPropagation();
+        onCloseRef.current();
       }
       trapFocus(e);
     },
-    [closeOnEscape, onClose, trapFocus]
+    [trapFocus]
   );
 
   useEffect(() => {
@@ -71,6 +109,7 @@ export const AccessibleModal: React.FC<AccessibleModalProps> = ({
       document.addEventListener('keydown', handleKeyDown);
 
       // Prevent body scroll
+      previousOverflow.current = document.body.style.overflow;
       document.body.style.overflow = 'hidden';
 
       // Focus modal or initial focus element
@@ -85,7 +124,7 @@ export const AccessibleModal: React.FC<AccessibleModalProps> = ({
 
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
-      document.body.style.overflow = '';
+      document.body.style.overflow = previousOverflow.current;
 
       // Restore focus
       if (previousActiveElement.current instanceof HTMLElement) {
@@ -106,19 +145,18 @@ export const AccessibleModal: React.FC<AccessibleModalProps> = ({
     <div
       className="a11y-modal-overlay"
       onClick={closeOnOverlayClick ? onClose : undefined}
-      aria-hidden="true"
     >
       <div
         ref={modalRef}
         className={`a11y-modal ${sizeClasses[size]}`}
         role="dialog"
         aria-modal="true"
-        aria-labelledby="modal-title"
+        aria-labelledby={titleId}
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="a11y-modal-header">
-          <h2 id="modal-title" className="a11y-modal-title">
+          <h2 id={titleId} className="a11y-modal-title">
             {title}
           </h2>
           <button

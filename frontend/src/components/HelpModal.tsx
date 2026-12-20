@@ -1,4 +1,5 @@
 import { formatShortcut, type Shortcut } from "../hooks/useKeyboardShortcuts";
+import { AccessibleModal } from "./a11y/AccessibleModal";
 
 interface Props {
   onClose: () => void;
@@ -27,16 +28,13 @@ export default function HelpModal({ onClose, shortcuts }: Props) {
       : FALLBACK_SHORTCUTS;
 
   return (
-    <div
-      className="modal-overlay"
-      onClick={(e) => e.target === e.currentTarget && onClose()}
+    <AccessibleModal
+      isOpen
+      onClose={onClose}
+      title="Stellar Royalty Splitter"
+      size="md"
     >
-      <div className="modal-box" role="dialog" aria-modal="true" aria-label="Help">
-        <div className="modal-header">
-          <h2>Stellar Royalty Splitter</h2>
-          <button className="modal-close" onClick={onClose} aria-label="Close">✕</button>
-        </div>
-
+      <div>
         <p>Automatically distribute NFT sale proceeds among collaborators based on predefined percentage allocations.</p>
 
         <ol style={{ paddingLeft: "1.25rem", lineHeight: 1.8 }}>
@@ -69,10 +67,10 @@ export default function HelpModal({ onClose, shortcuts }: Props) {
           </tbody>
         </table>
 
-        <button className="btn-primary" style={{ marginTop: "1.25rem", width: "100%" }} onClick={onClose}>
+        <button type="button" className="btn-primary" style={{ marginTop: "1.25rem", width: "100%" }} onClick={onClose}>
           Got it
         </button>
       </div>
-    </div>
+    </AccessibleModal>
   );
 }
