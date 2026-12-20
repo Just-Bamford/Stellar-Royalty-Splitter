@@ -91,6 +91,13 @@ export const distributeSchema = z.object({
   walletAddress: stellarAddress,
   tokenId: contractAddress,
   amount: amountSchema.optional(),
+  payouts: z
+    .array(z.object({
+      address: stellarAddress,
+      amount: amountSchema,
+    }))
+    .max(MAX_COLLABORATORS)
+    .optional(),
 });
 
 // Soroban simulation footprint limits the practical size of a single ledger
@@ -385,6 +392,7 @@ export const referralAwardBonusSchema = z.object({
 export const AUDIT_ACTIONS = [
   "contract_initialized",
   "distribution_initiated",
+  "payment_deferred",
   "secondary_sale_recorded",
   "royalty_rate_set",
   "secondary_distribution_initiated",
