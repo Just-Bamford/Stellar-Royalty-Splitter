@@ -63,7 +63,7 @@ describe("InitializeForm validation summary", () => {
     expect(status).toHaveTextContent(/issue/);
     expect(screen.getByText(/wallet address is required/i)).toBeInTheDocument();
     expect(
-      screen.getAllByText(/Percentage must be between 0 and 100/i).length,
+      screen.getAllByText(/Rate must be between 0 and 100%/i).length,
     ).toBeGreaterThan(0);
   });
 

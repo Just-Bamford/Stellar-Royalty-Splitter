@@ -2,6 +2,8 @@ import { useState, useEffect } from "react";
 import { api } from "../api";
 import { signAndSubmitTransaction } from "../stellar";
 import { useNetwork } from "../context/NetworkContext";
+import RoyaltyRateEditor from "./RoyaltyRateEditor";
+import { getPercentageValidationError } from "../lib/formValidation";
 
 
 interface Props {
@@ -21,18 +23,23 @@ export default function SecondaryRoyaltyConfig({
 }: Props) {
   const { network, networkMismatch } = useNetwork();
   const [royaltyRate, setRoyaltyRate] = useState<string>(
-    initialRoyaltyRate?.toString() ?? "500"
+    initialRoyaltyRate === undefined
+      ? "5"
+      : (initialRoyaltyRate / 100).toString()
   );
   const [status, setStatus] = useState<{
     type: "ok" | "error" | "info";
     msg: string;
   } | null>(null);
   const [loading, setLoading] = useState(false);
+  const [rateValid, setRateValid] = useState(true);
+  const percentageError = getPercentageValidationError(royaltyRate);
+  const isRateValid = percentageError === null;
 
   // Sync with initialRoyaltyRate when it changes from parent
   useEffect(() => {
     if (initialRoyaltyRate !== undefined) {
-      setRoyaltyRate(initialRoyaltyRate.toString());
+      setRoyaltyRate((initialRoyaltyRate / 100).toString());
     }
   }, [initialRoyaltyRate]);
 
@@ -47,13 +54,19 @@ export default function SecondaryRoyaltyConfig({
       return setStatus({ type: "error", msg: "Enter a contract ID first." });
     }
 
-    const rate = parseInt(royaltyRate);
-    if (isNaN(rate) || rate < 0 || rate > 10000) {
+    const percentage = Number(royaltyRate);
+    if (
+      royaltyRate.trim() === "" ||
+      !Number.isFinite(percentage) ||
+      percentage < 0 ||
+      percentage > 100
+    ) {
       return setStatus({
         type: "error",
-        msg: "Royalty rate must be between 0 and 10000 basis points (0-100%).",
+        msg: "Rate must be between 0 and 100%",
       });
     }
+    const rate = Math.round(percentage * 100);
 
     setLoading(true);
     setStatus({ type: "info", msg: "Building transaction..." });
@@ -96,8 +109,6 @@ export default function SecondaryRoyaltyConfig({
     }
   }
 
-  const percentage = (parseInt(royaltyRate) / 100).toFixed(2);
-
   return (
     <div className="card">
       <h3>Set Secondary Royalty Rate</h3>
@@ -106,22 +117,13 @@ export default function SecondaryRoyaltyConfig({
         collaborators.
       </p>
 
-      <div className="form-group">
-        <label>Royalty Rate (basis points)</label>
-        <div className="input-with-label">
-          <input
-            type="number"
-            value={royaltyRate}
-            onChange={(e) => setRoyaltyRate(e.target.value)}
-            min="0"
-            max="10000"
-            step="100"
-            disabled={loading}
-          />
-          <span className="rate-display">{percentage}%</span>
-        </div>
-        <small>1 bp = 0.01%, max 10000 bp (100%)</small>
-      </div>
+      <RoyaltyRateEditor
+        value={royaltyRate}
+        onChange={setRoyaltyRate}
+        onValidityChange={setRateValid}
+        disabled={loading}
+        label="Royalty Rate (%)"
+      />
 
       {networkMismatch && (
         <div className="message error">
@@ -130,7 +132,7 @@ export default function SecondaryRoyaltyConfig({
       )}
       {status && <div className={`message ${status.type}`}>{status.msg}</div>}
 
-      <button onClick={submit} disabled={loading || networkMismatch} className="btn-primary">
+      <button onClick={submit} disabled={loading || networkMismatch || !isRateValid || !rateValid} className="btn-primary">
         {loading ? "Processing..." : "Set Royalty Rate"}
       </button>
     </div>

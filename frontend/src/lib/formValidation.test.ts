@@ -187,23 +187,23 @@ describe("getContractAddressValidationError", () => {
 
 describe("getPercentageValidationError", () => {
   it("returns required error for empty string", () => {
-    expect(getPercentageValidationError("")).toBe("Percentage is required.");
+    expect(getPercentageValidationError("")).toBe("Rate must be between 0 and 100%");
   });
 
   it("returns error for negative values", () => {
     expect(getPercentageValidationError("-5")).toBe(
-      "Percentage must be between 0 and 100.",
+      "Rate must be between 0 and 100%",
     );
   });
 
   it("returns error for values over 100", () => {
     expect(getPercentageValidationError("150")).toBe(
-      "Percentage must be between 0 and 100.",
+      "Rate must be between 0 and 100%",
     );
   });
 
   it("returns error for non-numeric input", () => {
-    expect(getPercentageValidationError("abc")).toBe("Percentage must be a number.");
+    expect(getPercentageValidationError("abc")).toBe("Rate must be between 0 and 100%");
   });
 
   it("returns null for valid percentages", () => {
