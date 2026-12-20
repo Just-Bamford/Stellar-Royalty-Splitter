@@ -217,6 +217,34 @@ describe("CollaboratorDirectory", () => {
     });
   });
 
+  it("re-sorts filtered results immediately and preserves sort direction", async () => {
+    setup();
+    await waitFor(() => expect(screen.getByText(/Showing/i).textContent).toContain("3"));
+
+    fireEvent.change(screen.getByLabelText("Search collaborators"), {
+      target: { value: "GALAXY" },
+    });
+    fireEvent.change(screen.getByLabelText("Sort by"), { target: { value: "share" } });
+    fireEvent.click(screen.getByLabelText(/Sort direction/i));
+
+    await waitFor(() => {
+      const rows = screen.getAllByRole("row").slice(1);
+      expect(rows).toHaveLength(1);
+    });
+
+    fireEvent.change(screen.getByLabelText("Search collaborators"), {
+      target: { value: "STELLAR" },
+    });
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("Sort by")).toHaveValue("share");
+      expect(screen.getByLabelText(/Sort direction/i)).toHaveAttribute(
+        "aria-label",
+        "Sort direction: ascending",
+      );
+    });
+  });
+
   /* ── Selection / bulk actions ──────────────────────────────────────── */
   it("supports checkbox multi-select and shows bulk action buttons when items are selected", async () => {
     setup();

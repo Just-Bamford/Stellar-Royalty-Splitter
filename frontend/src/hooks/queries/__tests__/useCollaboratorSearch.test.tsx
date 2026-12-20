@@ -250,6 +250,22 @@ describe("filterAndSortCollaborators — pure search/filter/sort logic", () => {
     expect(result.map((r) => r.address)).toEqual([ADDR_A, ADDR_B, ADDR_C]);
   });
 
+  it("applies sorting after filtering and keeps the sort state", () => {
+    const filtered = filterAndSortCollaborators(items, {
+      search: "G",
+      sortBy: "earnings",
+      sortDirection: "asc",
+    });
+    expect(filtered.map((r) => r.address)).toEqual([ADDR_C, ADDR_B, ADDR_A]);
+
+    const changedFilter = filterAndSortCollaborators(items, {
+      search: "Alice",
+      sortBy: "earnings",
+      sortDirection: "asc",
+    });
+    expect(changedFilter.map((r) => r.address)).toEqual([ADDR_A]);
+  });
+
   it("returns an empty array when nothing matches", () => {
     const result = filterAndSortCollaborators(items, { search: "ZZZ_NO_MATCH" });
     expect(result).toHaveLength(0);
