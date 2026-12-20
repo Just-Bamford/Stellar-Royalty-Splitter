@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { api } from "../api";
 import "./TaxComplianceReport.css";
+import { TruncatedText } from "./TruncatedText";
 
 export function TaxComplianceReport() {
   const [report, setReport] = useState<{
@@ -80,7 +81,7 @@ export function TaxComplianceReport() {
             <tbody>
               {report?.data.map((row, idx) => (
                 <tr key={idx}>
-                  <td><code>{(row.walletAddress as string)?.slice(0, 8)}...</code></td>
+                  <td><code><TruncatedText text={row.walletAddress as string} mode="middle" head={8} tail={6} label="Wallet" /></code></td>
                   <td>{row.tax_status as string || "Not Set"}</td>
                   <td>{row.tax_id as string || "-"}</td>
                   <td>{row.w9_file_name as string ? "✓" : "✗"}</td>
@@ -102,7 +103,7 @@ export function TaxComplianceReport() {
           <h4>Contributors Missing Tax Information ({missing.length})</h4>
           {missing.map((row, idx) => (
             <div key={idx} className="missing-item">
-              <code>{(row.walletAddress as string)?.slice(0, 12)}...</code>
+              <code><TruncatedText text={row.walletAddress as string} mode="middle" head={12} tail={6} label="Wallet" /></code>
               <span className="missing-status">{row.tax_status as string || "Not collected"}</span>
             </div>
           ))}

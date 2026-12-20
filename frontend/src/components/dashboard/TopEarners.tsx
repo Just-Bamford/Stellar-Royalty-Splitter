@@ -1,5 +1,6 @@
 import React from "react";
 import { formatNumber, formatCurrency } from "../../utils/format";
+import { TruncatedText } from "../TruncatedText";
 
 export interface EarnerStat {
   address: string;
@@ -32,7 +33,7 @@ export const TopEarners: React.FC<TopEarnersProps> = ({
               <div className="earner-rank">#{index + 1}</div>
               <div className="earner-info">
                 <div className="earner-address">
-                  {earner.address.slice(0, 10)}...{earner.address.slice(-6)}
+                  <TruncatedText text={earner.address} mode="middle" head={10} tail={6} />
                 </div>
                 <div className="earner-stats">
                   <span className="earner-amount">

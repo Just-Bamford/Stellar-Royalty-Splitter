@@ -4,6 +4,7 @@ import { api, TransactionRecord, AuditLogEntry } from "../api";
 import { Skeleton } from "./Skeleton";
 import { CopyButton } from "./CopyButton";
 import "./ContractTimeline.css";
+import { TruncatedText } from "./TruncatedText";
 
 interface ContractTimelineProps {
   contractId: string;
@@ -203,7 +204,7 @@ export const ContractTimeline: React.FC<ContractTimelineProps> = ({ contractId }
                       {event.initiator && (
                         <span className="timeline-meta-item">
                           <span className="timeline-meta-label">By:</span>
-                          <code>{event.initiator.slice(0, 8)}…{event.initiator.slice(-4)}</code>
+                          <code><TruncatedText text={event.initiator} mode="middle" head={8} tail={4} /></code>
                         </span>
                       )}
                       {event.txHash && (

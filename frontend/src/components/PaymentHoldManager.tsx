@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { api } from "../api";
 import "./PaymentHoldManager.css";
+import { TruncatedText } from "./TruncatedText";
 
 interface HeldTransaction {
   id: number;
@@ -77,9 +78,6 @@ export function PaymentHoldManager({ contractId, isAdmin = false }: PaymentHoldM
     }
   };
 
-  const formatAddress = (addr: string) =>
-    `${addr.slice(0, 6)}...${addr.slice(-4)}`;
-
   const formatDate = (dateStr: string | null) => {
     if (!dateStr) return "-";
     return new Date(dateStr).toLocaleString();
@@ -126,7 +124,7 @@ export function PaymentHoldManager({ contractId, isAdmin = false }: PaymentHoldM
                 {txn.txHash && (
                   <div className="hold-detail">
                     <span className="hold-label">Tx Hash:</span>
-                    <code className="hold-value">{formatAddress(txn.txHash)}</code>
+                    <code className="hold-value"><TruncatedText text={txn.txHash} mode="middle" head={6} tail={4} label="Transaction" /></code>
                   </div>
                 )}
                 <div className="hold-detail">

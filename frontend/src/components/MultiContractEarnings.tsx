@@ -3,15 +3,12 @@ import { api } from "../api";
 import { formatCurrency } from "../utils/format";
 import { useSettings } from "../context/SettingsContext";
 import "./MultiContractEarnings.css";
+import { TruncatedText } from "./TruncatedText";
 
 type EarningsData = Awaited<ReturnType<typeof api.getMultiContractEarnings>>;
 
 interface MultiContractEarningsProps {
   walletAddress: string;
-}
-
-function formatContractId(id: string) {
-  return `${id.slice(0, 8)}…${id.slice(-6)}`;
 }
 
 export function MultiContractEarnings({ walletAddress }: MultiContractEarningsProps) {
@@ -62,7 +59,7 @@ export function MultiContractEarnings({ walletAddress }: MultiContractEarningsPr
           <p className="mce-subtitle">
             Total earnings for{" "}
             <code className="mce-address">
-              {walletAddress.slice(0, 8)}…{walletAddress.slice(-6)}
+              <TruncatedText text={walletAddress} mode="middle" head={8} tail={6} />
             </code>
           </p>
         </div>
@@ -170,7 +167,7 @@ export function MultiContractEarnings({ walletAddress }: MultiContractEarningsPr
                   {data.data.contracts.map((c: { contractId: string; totalEarned: number; payoutCount: number; avgPayout: number; share: number; lastActivity: string | null }) => (
                     <tr key={c.contractId}>
                       <td className="mce-contract-cell" title={c.contractId}>
-                        <code>{formatContractId(c.contractId)}</code>
+                        <code><TruncatedText text={c.contractId} mode="middle" head={8} tail={6} /></code>
                       </td>
                       <td className="text-right">
                         {formatCurrency(c.totalEarned, settings.displayCurrency)}

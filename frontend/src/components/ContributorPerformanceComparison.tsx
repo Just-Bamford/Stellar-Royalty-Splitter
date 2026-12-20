@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import type { CollaboratorEarning } from "./EarningsDashboard";
 import { formatCurrency, formatNumber } from "../utils/format";
 import "./ContributorPerformanceComparison.css";
+import { TruncatedText } from "./TruncatedText";
 
 const INACTIVE_AFTER_DAYS = 30;
 type SortKey = "totalEarned" | "payoutCount" | "frequency" | "lastActivity";
@@ -79,7 +80,7 @@ export default function ContributorPerformanceComparison({
       <div className="performance-summary" aria-label="Contributor performance summary">
         <div className="performance-stat">
           <span>Top earner</span>
-          <strong data-testid="top-earner">{bestEarner ? `${bestEarner.address.slice(0, 8)}…` : "—"}</strong>
+          <strong data-testid="top-earner"><TruncatedText text={bestEarner?.address} mode="middle" head={8} tail={4} label="Top earner" /></strong>
           <small>{bestEarner ? formatCurrency(bestEarner.totalEarned, currency) : "No payouts yet"}</small>
         </div>
         <div className="performance-stat">
@@ -112,7 +113,7 @@ export default function ContributorPerformanceComparison({
             <tbody>
               {rows.map((row) => (
                 <tr key={row.address} data-testid={`performance-row-${row.address}`}>
-                  <td className="address-cell" title={row.address}>{row.address.slice(0, 10)}…{row.address.slice(-6)}</td>
+                  <td className="address-cell"><TruncatedText text={row.address} mode="middle" head={10} tail={6} /></td>
                   <td className="text-right font-medium">{formatCurrency(row.totalEarned, currency)}</td>
                   <td className="text-right">{formatNumber(row.payoutCount)}</td>
                   <td className="text-right">{row.frequency.toFixed(1)}</td>

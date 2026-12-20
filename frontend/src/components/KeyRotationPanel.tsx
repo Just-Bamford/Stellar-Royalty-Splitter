@@ -2,6 +2,7 @@
 import { useState, useEffect } from "react";
 import { Skeleton } from "./Skeleton";
 import "./KeyRotationPanel.css";
+import { TruncatedText } from "./TruncatedText";
 
 interface KeyStatus {
   configured: boolean;
@@ -126,9 +127,7 @@ export const KeyRotationPanel: React.FC<KeyRotationPanelProps> = ({ adminToken }
             <div className="key-status-item">
               <div className="key-status-label">Public Key</div>
               <div className="key-status-value">
-                {status.publicKey
-                  ? `${status.publicKey.slice(0, 10)}…${status.publicKey.slice(-6)}`
-                  : "—"}
+                <TruncatedText text={status.publicKey} mode="middle" head={10} tail={6} label="Public key" />
               </div>
             </div>
             <div className="key-status-item">

@@ -16,6 +16,8 @@ import {
 } from "../utils/export";
 import "./BulkOperationsPanel.css";
 import "./CollaboratorDirectory.css";
+import { EmptyState } from "./EmptyState";
+import { TruncatedText } from "./TruncatedText";
 
 interface CollaboratorDirectoryProps {
   contractId: string;
@@ -500,12 +502,28 @@ export default function CollaboratorDirectory({
 
       {/* ── List ───────────────────────────────────────────────────────── */}
       {results.length === 0 ? (
-        <div className="cd-no-results">
-          <p>No collaborators match your current filters.</p>
-          <button type="button" onClick={clearAllFilters}>
-            Reset all filters
-          </button>
-        </div>
+        all.length === 0 ? (
+          <EmptyState
+            variant="empty"
+            entityLabel="collaborators"
+            description="Collaborators appear here once the contract is initialized."
+            testId="cd-empty"
+          />
+        ) : (
+          <EmptyState
+            variant="no-results"
+            entityLabel="collaborators"
+            query={search}
+            activeFilterCount={
+              [tier !== "all", status !== "all", minEarnings, maxEarnings, joinedAfter, joinedBefore].filter(Boolean)
+                .length
+            }
+            onClearSearch={() => setSearch("")}
+            onClearFilters={clearAllFilters}
+            clearFiltersLabel="Clear all filters"
+            testId="cd-no-results"
+          />
+        )
       ) : (
         <table className="cd-table">
           <thead>
@@ -543,7 +561,7 @@ export default function CollaboratorDirectory({
                     onClick={() => setQuickViewAddress(c.address)}
                     title="View profile"
                   >
-                    {c.name || `${c.address.slice(0, 8)}...${c.address.slice(-6)}`}
+                    {c.name || <TruncatedText text={c.address} mode="middle" head={8} tail={6} interactive={false} />}
                   </button>
                 </td>
                 <td>

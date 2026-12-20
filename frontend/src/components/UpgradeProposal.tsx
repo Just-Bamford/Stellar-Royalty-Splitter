@@ -11,6 +11,7 @@
 
 import React, { useState, useEffect, useMemo } from "react";
 import "./UpgradeProposal.css";
+import { TruncatedText } from "./TruncatedText";
 
 export interface UpgradeProposalItem {
   id: number;
@@ -439,7 +440,7 @@ export const UpgradeProposal: React.FC<UpgradeProposalProps> = ({
                         Upgrade #{prop.proposal_id}: Target {prop.new_version}
                       </h3>
                       <span style={{ fontSize: "0.82rem", color: "#94a3b8" }}>
-                        Suggested WASM: <code>{prop.new_wasm_hash.slice(0, 16)}...{prop.new_wasm_hash.slice(-8)}</code>
+                        Suggested WASM: <code><TruncatedText text={prop.new_wasm_hash} mode="middle" head={16} tail={8} /></code>
                       </span>
                     </div>
                     <span className={`status-badge ${prop.status}`}>
@@ -452,7 +453,7 @@ export const UpgradeProposal: React.FC<UpgradeProposalProps> = ({
                   </p>
 
                   <div className="proposal-meta-row">
-                    <span>Proposer: {prop.proposer.slice(0, 8)}...</span>
+                    <span>Proposer: <TruncatedText text={prop.proposer} mode="middle" head={8} tail={6} /></span>
                     <span>Timelock Delay: {Math.round(prop.timelock_delay_seconds / 3600)}h</span>
                     <span>Yes: {prop.yes_votes} / No: {prop.no_votes}</span>
                   </div>

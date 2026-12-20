@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { useSocialStore, ALL_BADGES, type UserProfileData } from "../store/socialStore";
 import { CopyButton } from "./CopyButton";
 import "./UserProfile.css";
+import { TruncatedText } from "./TruncatedText";
 
 interface UserProfileProps {
   walletAddress: string | null;
@@ -130,7 +131,7 @@ export const UserProfile: React.FC<UserProfileProps> = ({
             </div>
 
             <div className="profile-address">
-              <span>{activeAddress.slice(0, 8)}...{activeAddress.slice(-6)}</span>
+              <span><TruncatedText text={activeAddress} mode="middle" head={8} tail={6} /></span>
               <CopyButton value={activeAddress} label="address" size="sm" />
             </div>
 

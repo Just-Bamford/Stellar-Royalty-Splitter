@@ -3,6 +3,7 @@ import { useWebSocket } from "../hooks/useWebSocket";
 import { useDisputes, type DisputeStatus } from "../hooks/queries/useDisputes";
 import { DisputeDetail } from "./DisputeDetail";
 import "./DisputeDashboard.css";
+import { EmptyState } from "./EmptyState";
 
 interface DisputeDashboardProps {
   walletAddress?: string | null;
@@ -18,6 +19,14 @@ export function DisputeDashboard({ walletAddress = null }: DisputeDashboardProps
   const { filteredDisputes, groupedDisputes, metrics, filters, setFilters, updateDisputeStatus } =
     useDisputes();
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const activeDisputeFilterCount = [
+    filters.status !== "all",
+    filters.minAmount,
+    filters.maxAmount,
+    filters.startDate,
+    filters.endDate,
+    filters.collaborator.trim(),
+  ].filter(Boolean).length;
 
   useWebSocket({
     walletAddress,
@@ -145,6 +154,21 @@ export function DisputeDashboard({ walletAddress = null }: DisputeDashboardProps
           />
         </label>
       </div>
+
+      {filteredDisputes.length === 0 && activeDisputeFilterCount > 0 && (
+        <EmptyState
+          variant="no-results"
+          entityLabel="disputes"
+          query={filters.collaborator}
+          activeFilterCount={activeDisputeFilterCount - (filters.collaborator.trim() ? 1 : 0)}
+          onClearSearch={() => setFilters((current) => ({ ...current, collaborator: "" }))}
+          onClearFilters={() =>
+            setFilters({ status: "all", minAmount: "", maxAmount: "", startDate: "", endDate: "", collaborator: "" })
+          }
+          clearFiltersLabel="Clear all filters"
+          testId="disputes-no-results"
+        />
+      )}
 
       <div className="dispute-groups">
         {groupedDisputes.map((group) => (

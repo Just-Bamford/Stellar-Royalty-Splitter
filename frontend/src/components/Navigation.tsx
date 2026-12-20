@@ -5,6 +5,7 @@ import { useUIStore } from "../store/uiStore";
 import { NotificationBell } from "./NotificationBell";
 import { LanguageSelector } from "./LanguageSelector";
 import "./Navigation.css";
+import { TruncatedText } from "./TruncatedText";
 
 interface NavigationProps {
   currentPage: string;
@@ -189,7 +190,7 @@ export const Navigation: React.FC<NavigationProps> = ({
                   onKeyDown={(e) => e.key === "Enter" && copyAddress()}
                   aria-label={copied ? "Address copied" : "Click to copy wallet address"}
                 >
-                  {walletAddress.slice(0, 6)}...{walletAddress.slice(-4)}
+                  <TruncatedText text={walletAddress} mode="middle" head={6} tail={4} interactive={false} />
                   {copied && <span className="wallet-copied-indicator"> ✓</span>}
                 </span>
                 <button

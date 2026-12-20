@@ -8,6 +8,7 @@ import { TaxComplianceReport } from "./TaxComplianceReport";
 import { PaymentHoldManager } from "./PaymentHoldManager";
 import { KeyRotationPanel } from "./KeyRotationPanel";
 import "./AdminDashboard.css";
+import { TruncatedText } from "./TruncatedText";
 
 interface AdminDashboardProps {
   contractId: string;
@@ -214,8 +215,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <div className="detail-row">
                     <span className="label">Initiator:</span>
                     <code className="value">
-                      {record.initiatorAddress.slice(0, 10)}...
-                      {record.initiatorAddress.slice(-6)}
+                      <TruncatedText text={record.initiatorAddress} mode="middle" head={10} tail={6} />
                     </code>
                   </div>
                   <div className="detail-row">

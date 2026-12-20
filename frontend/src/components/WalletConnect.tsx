@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useNetwork } from "../context/NetworkContext";
 import { useWallet } from "../context/WalletContext";
 import WalletSelector from "./WalletSelector";
+import { TruncatedText } from "./TruncatedText";
 
 interface Props {
   walletAddress: string | null;
@@ -55,7 +56,7 @@ export default function WalletConnect({ walletAddress, onConnect, onDisconnect }
               onClick={() => navigator.clipboard.writeText(walletAddress)}
               title="Copy address"
             >
-              {walletAddress.slice(0, 6)}...{walletAddress.slice(-4)}
+              <TruncatedText text={walletAddress} mode="middle" head={6} tail={4} interactive={false} />
               <span className="copy-hint"> 📋</span>
             </button>
             <button className="btn-secondary" onClick={handleDisconnect}>
