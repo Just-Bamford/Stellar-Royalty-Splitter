@@ -108,9 +108,9 @@ async function resolveEnsForAddress(address) {
     return { name, avatar, verified: true };
   } catch (err) {
     if (err?.name === "AbortError") {
-      logger.warn("ENS subgraph request timed out", { address });
+      logger.warn("ENS subgraph request timed out");
     } else {
-      logger.warn("ENS subgraph fetch error", { address, error: err?.message });
+      logger.warn("ENS subgraph fetch error", { error: err?.message });
     }
     return null;
   } finally {

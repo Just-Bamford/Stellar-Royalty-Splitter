@@ -106,7 +106,7 @@ export const walletLimiter = rateLimit({
   handler(req, res) {
     rateLimitMetrics.walletHits++;
     logger.warn(
-      { walletAddress: req.body?.walletAddress, ip: req.ip },
+      { ip: req.ip },
       "Per-wallet rate limit exceeded"
     );
     const retryAfterSec = Math.ceil(WALLET_WINDOW_MS / 1000);

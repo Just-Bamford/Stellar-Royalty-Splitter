@@ -223,7 +223,6 @@ reputationRouter.post("/admin/activity", requireAdminBearerToken, async (req, re
     const newScore = calculateTrustScore(walletAddress);
 
     logger.info("Reputation activity recorded", {
-      walletAddress,
       activityType,
       impactScore,
       newScore,

@@ -199,7 +199,7 @@ router.post("/:walletAddress/remind", (req, res) => {
       nextStep: summary.nextStep,
     });
 
-    logger.info(`Onboarding reminder email dispatched to ${email} for ${walletAddress}`);
+    logger.info(`Onboarding reminder email dispatched to ${email}`);
 
     return res.json({
       success: true,

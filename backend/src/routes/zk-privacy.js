@@ -222,7 +222,6 @@ zkPrivacyRouter.post("/credential/issue", async (req, res, next) => {
 
     logger.info("Anonymous credential issued", {
       credentialId: credential.credentialId,
-      walletAddress,
     });
 
     return res.status(201).json({

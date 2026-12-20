@@ -181,7 +181,7 @@ batchDistributeRouter.post(
         return sendError(res, 400, "duplicate_token_in_batch", "tokens must be unique within an atomic batch");
       }
 
-      logger.info("batch_distribute tokens request", { contractId, walletAddress, tokenCount: tokens.length });
+      logger.info("batch_distribute tokens request", { contractId, tokenCount: tokens.length });
 
       // This represents a pending user action only. Do not record a completed
       // distribution or invalidate caches until the signed XDR succeeds.

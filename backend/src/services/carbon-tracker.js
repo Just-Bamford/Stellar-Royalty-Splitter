@@ -219,7 +219,6 @@ export function purchaseOffsets({
   });
 
   logger.info("Carbon offsets purchased", {
-    walletAddress,
     tonnes: resolvedTonnes,
     provider,
     project,
@@ -298,7 +297,6 @@ export async function runAutoOffset({ contractId, payouts = [], txHash = null })
       purchased++;
     } catch (err) {
       logger.warn("Auto-offset purchase failed for recipient", {
-        address: payout.address,
         error: err instanceof Error ? err.message : String(err),
       });
       skipped++;

@@ -246,7 +246,7 @@ export async function generate1099Nec({
   if (!force) {
     const cached = getLatestTaxForm(walletAddress, year, "1099-NEC");
     if (cached) {
-      logger.info("Returning cached 1099-NEC", { walletAddress, taxYear: year });
+      logger.info("Returning cached 1099-NEC", { taxYear: year });
       return { ok: true, form: cached.formData, cached: true, id: cached.id };
     }
   }
@@ -284,7 +284,6 @@ export async function generate1099Nec({
   // Check $600 threshold
   if (totalIncomeUsdCents < IRS_1099_THRESHOLD_USD * 100) {
     logger.info("1099-NEC below $600 threshold — form not required", {
-      walletAddress,
       taxYear: year,
       totalIncomeUsdCents,
     });
@@ -308,7 +307,7 @@ export async function generate1099Nec({
   try {
     taxInfo = getContributorTax(walletAddress);
   } catch (err) {
-    logger.warn("Could not fetch contributor tax info", { walletAddress, error: err.message });
+    logger.warn("Could not fetch contributor tax info", { error: err.message });
   }
 
   // Calculate backup withholding
@@ -340,7 +339,6 @@ export async function generate1099Nec({
   });
 
   logger.info("1099-NEC generated", {
-    walletAddress,
     taxYear: year,
     totalIncomeUsd: (totalIncomeUsdCents / 100).toFixed(2),
     withheld: (withheldUsdCents / 100).toFixed(2),

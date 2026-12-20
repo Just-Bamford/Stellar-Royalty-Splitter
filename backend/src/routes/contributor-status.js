@@ -125,7 +125,6 @@ contributorStatusRouter.post(
 
       logger.info("Contributor status updated", {
         contractId,
-        address,
         status,
         updatedBy,
       });

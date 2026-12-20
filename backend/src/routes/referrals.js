@@ -87,7 +87,7 @@ referralsRouter.post("/link", validate(referralGenerateLinkSchema), (req, res, n
       ? `${baseUrl}/join?ref=${record.referralCode}`
       : `/join?ref=${record.referralCode}`;
 
-    logger.info("Referral link generated", { walletAddress, referralCode: record.referralCode });
+    logger.info("Referral link generated", { referralCode: record.referralCode });
 
     return res.status(201).json({
       success: true,
@@ -144,8 +144,6 @@ referralsRouter.post("/register", validate(referralRegisterSchema), (req, res, n
     const referral = registerReferral({ referralCode, referredAddress });
 
     logger.info("Referral registered", {
-      referrerAddress: referral.referrerAddress,
-      referredAddress,
       referralCode,
     });
 
@@ -268,8 +266,6 @@ referralsRouter.post(
       const result = activateReferral({ referredAddress, bonusAmountStroops, reason });
 
       logger.info("Referral activated", {
-        referredAddress,
-        referrerAddress: result.referral.referrerAddress,
         bonusAwarded: result.bonus !== null,
       });
 
@@ -298,7 +294,6 @@ referralsRouter.post(
 
       logger.info("Referral bonus awarded manually", {
         referralId,
-        referrerAddress,
         bonusAmountStroops,
       });
 
