@@ -278,3 +278,51 @@
   padding: 1.5rem;
   overflow-y: auto;
 }
+
+.a11y-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.75rem;
+  margin-top: 1.5rem;
+}
+
+.a11y-modal-actions button,
+.a11y-modal-error button {
+  border: 1px solid var(--border-color, #cbd5e0);
+  border-radius: 6px;
+  padding: 0.5rem 1rem;
+  background: var(--button-secondary-bg, #edf2f7);
+  color: var(--button-secondary-text, #2d3748);
+  cursor: pointer;
+}
+
+.a11y-modal-actions button:last-child {
+  border-color: var(--primary-color, #3182ce);
+  background: var(--primary-color, #3182ce);
+  color: #fff;
+}
+
+.a11y-modal-actions button:disabled,
+.a11y-modal-error button:disabled,
+.a11y-modal-close:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.a11y-modal-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-top: 1rem;
+  color: var(--error-color, #e53e3e);
+}
+
+.a11y-modal-error p,
+.a11y-modal-success {
+  margin: 0;
+}
+
+.a11y-modal-success {
+  color: var(--success-color, #2f855a);
+}
