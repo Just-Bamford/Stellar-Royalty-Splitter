@@ -4,6 +4,7 @@ import {
   useState,
   useCallback,
   useEffect,
+  useRef,
   ReactNode,
 } from "react";
 import { toast, ToastOptions } from "react-toastify";
@@ -168,9 +169,17 @@ function savePreferences(prefs: NotificationPreferences | null) {
   }
 }
 
+/** Success and informational toasts close after 5 s (#1639). */
+export const SUCCESS_AUTO_CLOSE_MS = 5000;
+/** Error toasts stay longer so they can be read, then close (#1639). */
+export const ERROR_AUTO_CLOSE_MS = 10000;
+/** At most this many toasts are visible; the oldest is replaced (#1639). */
+export const MAX_VISIBLE_TOASTS = 3;
+
 const defaultToastOptions: ToastOptions = {
   position: "top-right",
-  autoClose: 5000,
+  autoClose: SUCCESS_AUTO_CLOSE_MS,
+  closeButton: true,
   hideProgressBar: false,
   closeOnClick: true,
   pauseOnHover: true,
@@ -178,6 +187,35 @@ const defaultToastOptions: ToastOptions = {
   progress: undefined,
   theme: "light",
 };
+
+type ToastId = string | number;
+
+/**
+ * Show a toast while keeping at most MAX_VISIBLE_TOASTS on screen. When the
+ * limit is reached, the oldest visible toast is dismissed to make room. A toast
+ * leaves the active list as soon as it is closed, by timer or by its close button.
+ */
+export function showCappedToast(
+  active: { current: ToastId[] },
+  show: (options: ToastOptions) => ToastId,
+  options: ToastOptions,
+): ToastId {
+  while (active.current.length >= MAX_VISIBLE_TOASTS) {
+    const oldest = active.current.shift();
+    if (oldest !== undefined) toast.dismiss(oldest);
+  }
+  const userOnClose = options.onClose;
+  let id: ToastId | undefined;
+  id = show({
+    ...options,
+    onClose: (props) => {
+      if (id !== undefined) active.current = active.current.filter((x) => x !== id);
+      userOnClose?.(props);
+    },
+  });
+  active.current.push(id);
+  return id;
+}
 
 function getDefaultPreferences(): NotificationPreferences {
   return {
@@ -221,6 +259,8 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     savePreferences(preferences);
   }, [preferences]);
+
+  const activeToasts = useRef<ToastId[]>([]);
 
   const addNotification = useCallback(
     (notification: Omit<Notification, "id" | "timestamp" | "read">) => {
@@ -270,30 +310,32 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
           },
         };
 
+        const message = `${notification.title}: ${notification.message}`;
         switch (notification.type) {
           case "pending":
-            toast.info(
-              `⏳ ${notification.title}: ${notification.message}`,
-              toastOptions,
-            );
+            showCappedToast(activeToasts, (o) => toast.info(`⏳ ${message}`, o), toastOptions);
             break;
           case "confirmed":
-            toast.success(
-              `✅ ${notification.title}: ${notification.message}`,
-              toastOptions,
-            );
+            showCappedToast(activeToasts, (o) => toast.success(`✅ ${message}`, o), {
+              ...toastOptions,
+              autoClose: SUCCESS_AUTO_CLOSE_MS,
+            });
             break;
           case "failed":
           case "payment_failed":
           case "dispute_created":
           case "security_alert":
-            toast.error(
-              `❌ ${notification.title}: ${notification.message}`,
-              toastOptions,
-            );
+            showCappedToast(activeToasts, (o) => toast.error(`❌ ${message}`, o), {
+              ...toastOptions,
+              autoClose: ERROR_AUTO_CLOSE_MS,
+            });
             break;
           default:
-            toast(notification.message, { ...toastOptions, type: "default" });
+            showCappedToast(
+              activeToasts,
+              (o) => toast(notification.message, { ...o, type: "default" }),
+              toastOptions,
+            );
         }
       }
     },
