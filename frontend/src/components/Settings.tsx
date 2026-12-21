@@ -12,6 +12,7 @@ import { CopyButton } from "./CopyButton";
 import { PaymentPreferences } from "./PaymentPreferences";
 import { NotificationPreferences } from "./NotificationPreferences";
 import { LanguageSelector } from "./LanguageSelector";
+import { AccountDeletion } from "./AccountDeletion";
 import "./Settings.css";
 
 interface SettingsProps {
@@ -380,6 +381,9 @@ export const Settings: React.FC<SettingsProps> = ({
           </div>
         </section>
       </div>
+
+      {/* Account deletion (#1634) */}
+      <AccountDeletion />
 
       {/* Action Buttons */}
       <div className="settings-actions">
