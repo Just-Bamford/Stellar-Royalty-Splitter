@@ -78,8 +78,9 @@ export function NotificationBell() {
     }
   };
 
-  const getNotificationClass = (type: Notification["type"]) => {
-    return `notification-item notification-item--${type}`;
+  const getNotificationClass = (notification: Notification) => {
+    const readClass = notification.read ? "is-read" : "is-unread";
+    return `notification-item notification-item--${notification.type} ${readClass}`;
   };
 
   return (
@@ -139,7 +140,7 @@ export function NotificationBell() {
               {notifications.slice(0, 20).map((notification) => (
                 <div
                   key={notification.id}
-                  className={getNotificationClass(notification.type)}
+                  className={getNotificationClass(notification)}
                   role="option"
                   onClick={() => handleNotificationClick(notification)}
                   tabIndex={0}

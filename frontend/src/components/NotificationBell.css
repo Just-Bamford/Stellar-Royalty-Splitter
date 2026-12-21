@@ -125,6 +125,23 @@
   border-bottom: none;
 }
 
+.notification-item.is-unread {
+  background-color: var(--bg-secondary);
+}
+
+.notification-item.is-unread .notification-title {
+  font-weight: 700;
+}
+
+.notification-item.is-read {
+  opacity: 0.75;
+}
+
+.notification-item.is-read .notification-title {
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+
 .notification-content {
   display: flex;
   gap: 0.75rem;
