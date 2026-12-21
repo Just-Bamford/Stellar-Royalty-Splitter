@@ -3,6 +3,7 @@ import { useSocialStore, ALL_BADGES, type UserProfileData } from "../store/socia
 import { CopyButton } from "./CopyButton";
 import "./UserProfile.css";
 import { TruncatedText } from "./TruncatedText";
+import { useSubmitGuard } from "../hooks/useSubmitGuard";
 
 interface UserProfileProps {
   walletAddress: string | null;
@@ -49,10 +50,14 @@ export const UserProfile: React.FC<UserProfileProps> = ({
     setIsEditing(true);
   };
 
+  const { isSubmitting, runSubmit } = useSubmitGuard();
+
   const handleSaveProfile = (e: React.FormEvent) => {
     e.preventDefault();
-    upsertProfile(activeAddress, formData);
-    setIsEditing(false);
+    void runSubmit(() => {
+      upsertProfile(activeAddress, formData);
+      setIsEditing(false);
+    });
   };
 
   const handleToggleFollow = () => {
@@ -365,8 +370,14 @@ export const UserProfile: React.FC<UserProfileProps> = ({
                 >
                   Cancel
                 </button>
-                <button type="submit" className="profile-btn profile-btn-primary">
-                  Save Changes
+                <button
+                  type="submit"
+                  className="profile-btn profile-btn-primary btn-with-spinner"
+                  disabled={isSubmitting}
+                  aria-busy={isSubmitting}
+                >
+                  {isSubmitting && <span className="btn-spinner" aria-hidden="true" />}
+                  {isSubmitting ? "Saving…" : "Save Changes"}
                 </button>
               </div>
             </form>

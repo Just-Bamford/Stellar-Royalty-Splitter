@@ -6,6 +6,7 @@ import {
   ExperimentMetric,
   Variant,
 } from '../services/ab-testing';
+import { useSubmitGuard } from '../hooks/useSubmitGuard';
 
 
 export interface ExperimentDashboardProps {
@@ -93,34 +94,37 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
   );
 
 
+  const { isSubmitting, runSubmit } = useSubmitGuard();
+
   const handleCreate = (event: React.FormEvent) => {
     event.preventDefault();
-    setError(null);
-    try {
+    void runSubmit(() => {
+      setError(null);
+      try {
+        const controlWeight = Math.max(0, Math.min(form.controlWeight, 100));
+        const variants: Array<Omit<Variant, 'id'>> = [
+          { name: form.controlName || 'Control', weight: controlWeight, isControl: true },
+          { name: form.treatmentName || 'Treatment', weight: 100 - controlWeight, isControl: false },
+        ];
+        const metrics: ExperimentMetric[] = [
+          { name: form.conversionMetric || 'conversion', type: 'conversion', goal: 'higher' },
+        ];
+        const experiment = abService.createExperiment({
+          name: form.name,
+          description: form.description,
+          featureKey: form.featureKey,
+          variants,
+          metrics,
+        });
 
-      const controlWeight = Math.max(0, Math.min(form.controlWeight, 100));
-      const variants: Array<Omit<Variant, 'id'>> = [
-        { name: form.controlName || 'Control', weight: controlWeight, isControl: true },
-        { name: form.treatmentName || 'Treatment', weight: 100 - controlWeight, isControl: false },
-      ];
-      const metrics: ExperimentMetric[] = [
-        { name: form.conversionMetric || 'conversion', type: 'conversion', goal: 'higher' },
-      ];
-      const experiment = abService.createExperiment({
-        name: form.name,
-        description: form.description,
-        featureKey: form.featureKey,
-        variants,
-        metrics,
-      });
-
-      setExperiments(abService.listExperiments());
-      setSelectedId(experiment.id);
-      setForm(defaultForm);
-      onExperimentCreated?.(experiment);
-    } catch (err) {
-      setError((err as Error).message);
-    }
+        setExperiments(abService.listExperiments());
+        setSelectedId(experiment.id);
+        setForm(defaultForm);
+        onExperimentCreated?.(experiment);
+      } catch (err) {
+        setError((err as Error).message);
+      }
+    });
   };
 
 
@@ -239,7 +243,15 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
             />
           </label>
 
-          <button type="submit">Create Experiment</button>
+          <button
+            type="submit"
+            className="btn-with-spinner"
+            disabled={isSubmitting}
+            aria-busy={isSubmitting}
+          >
+            {isSubmitting && <span className="btn-spinner" aria-hidden="true" />}
+            {isSubmitting ? 'Creating…' : 'Create Experiment'}
+          </button>
         </form>
       </section>
 
