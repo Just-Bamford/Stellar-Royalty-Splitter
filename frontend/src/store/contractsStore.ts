@@ -100,3 +100,21 @@ export const useContractsStore = create<ContractsState>()(
     { name: "ContractsStore" },
   ),
 );
+
+/**
+ * Cross-tab sync (#1572): `trackedContracts` is seeded once from localStorage
+ * at module load and every mutation re-persists it there, but nothing ever
+ * listened for *other* tabs' writes, so a contract added in tab A never
+ * appeared in tab B without a manual reload. The native `storage` event
+ * fires in every OTHER tab/window sharing the same origin whenever
+ * localStorage changes (never the tab that made the write), so it's exactly
+ * the signal needed here — no BroadcastChannel required. Re-reads and
+ * re-normalizes the full list rather than diffing, since another tab may
+ * have added, removed, or reordered contracts.
+ */
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (event: StorageEvent) => {
+    if (event.key !== null && event.key !== SETTINGS_STORAGE_KEY) return;
+    useContractsStore.getState().setTrackedContracts(getInitialTrackedContracts());
+  });
+}

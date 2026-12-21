@@ -81,4 +81,45 @@ describe("contractsStore", () => {
       expect(useContractsStore.getState().trackedContracts).toEqual([VALID_CONTRACT_1]);
     });
   });
+
+  describe("cross-tab sync (#1572)", () => {
+    const SETTINGS_KEY = "royaltySplitterSettings";
+
+    it("picks up a contract added from another tab's storage event", () => {
+      // Simulate another tab writing a new contract directly to
+      // localStorage (bypassing this tab's store) and firing the native
+      // storage event the browser would dispatch in every other tab.
+      localStorage.setItem(
+        SETTINGS_KEY,
+        JSON.stringify({ trackedContracts: [VALID_CONTRACT_1] }),
+      );
+      window.dispatchEvent(
+        new StorageEvent("storage", { key: SETTINGS_KEY, storageArea: localStorage }),
+      );
+
+      expect(useContractsStore.getState().trackedContracts).toEqual([VALID_CONTRACT_1]);
+    });
+
+    it("ignores storage events for unrelated keys", () => {
+      useContractsStore.getState().addTrackedContract(VALID_CONTRACT_1);
+
+      localStorage.setItem("someOtherKey", "irrelevant");
+      window.dispatchEvent(
+        new StorageEvent("storage", { key: "someOtherKey", storageArea: localStorage }),
+      );
+
+      expect(useContractsStore.getState().trackedContracts).toEqual([VALID_CONTRACT_1]);
+    });
+
+    it("clears tracked contracts when another tab clears localStorage (key: null)", () => {
+      useContractsStore.getState().addTrackedContract(VALID_CONTRACT_1);
+      localStorage.clear();
+
+      window.dispatchEvent(
+        new StorageEvent("storage", { key: null, storageArea: localStorage }),
+      );
+
+      expect(useContractsStore.getState().trackedContracts).toEqual([]);
+    });
+  });
 });
