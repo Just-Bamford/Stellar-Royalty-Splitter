@@ -134,6 +134,32 @@ function fromRedisKey(redisKey) {
 }
 
 /**
+ * Cache health probe for GET /health (#1671).
+ *
+ * - REDIS_URL unset: the in-memory Map is the cache, so the cache is up
+ *   (`{ connected: true, configured: false, mode: "in-memory" }`).
+ * - REDIS_URL set: Redis is the shared cache and is critical — report
+ *   connected only when the client is connected and answers PING. A
+ *   configured-but-unreachable Redis reports `connected: false` so the
+ *   health endpoint returns 503 instead of silently serving from a
+ *   per-instance cache. Never throws.
+ */
+export async function checkCacheHealth() {
+  const client = getRedisClient();
+  if (!client) {
+    return { connected: true, configured: false, mode: "in-memory" };
+  }
+  if (!client.available) {
+    // initRedisCache() normally connects at startup; retry here so a
+    // transient startup failure can recover without a restart. The
+    // health route caps this with its own timeout.
+    await client.connect();
+  }
+  const connected = await client.ping();
+  return { connected, configured: true, mode: "redis" };
+}
+
+/**
  * Async read that checks Redis first (so a value written by another
  * instance is visible here), then falls back to the local in-memory Map.
  * Returns undefined on a full miss. Never throws.

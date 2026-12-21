@@ -4,6 +4,11 @@ import request from "supertest";
 const checkHorizonConnectivity = jest.fn();
 const getNetworkLabel = jest.fn(() => "Testnet");
 const getMigrationVersion = jest.fn(() => 14);
+const checkCacheHealth = jest.fn(async () => ({
+  connected: true,
+  configured: false,
+  mode: "in-memory",
+}));
 
 await jest.unstable_mockModule("../src/stellar.js", () => ({
   checkHorizonConnectivity,
@@ -16,6 +21,10 @@ await jest.unstable_mockModule("../src/database/index.js", () => ({
   getMigrationVersion,
 }));
 
+await jest.unstable_mockModule("../src/cache.js", () => ({
+  checkCacheHealth,
+}));
+
 const express = (await import("express")).default;
 const { livenessRouter } = await import("../src/routes/liveness.js");
 
@@ -25,17 +34,46 @@ app.use(livenessRouter);
 describe("GET /health", () => {
   afterEach(() => jest.clearAllMocks());
 
-  test("responds 200 without touching the database or Horizon", async () => {
+  // #1671: /health is dependency-aware — 200 only when the database,
+  // cache, and Horizon are all up (see tests/health-check.test.js).
+  test("responds 200 healthy after verifying database, cache, and Horizon", async () => {
+    getMigrationVersion.mockReturnValue(14);
+    checkCacheHealth.mockResolvedValue({
+      connected: true,
+      configured: false,
+      mode: "in-memory",
+    });
+    checkHorizonConnectivity.mockResolvedValue({
+      connected: true,
+      url: "https://horizon-testnet.stellar.org",
+    });
+
     const res = await request(app).get("/health");
 
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ status: "ok", network: "Testnet" });
+    expect(res.body).toMatchObject({
+      status: "healthy",
+      network: "Testnet",
+      dependencies: { database: "ok", cache: "ok", horizon: "ok" },
+    });
     expect(typeof res.body.uptime).toBe("number");
-    expect(checkHorizonConnectivity).not.toHaveBeenCalled();
-    expect(getMigrationVersion).not.toHaveBeenCalled();
+    expect(checkHorizonConnectivity).toHaveBeenCalled();
+    expect(getMigrationVersion).toHaveBeenCalled();
+    expect(checkCacheHealth).toHaveBeenCalled();
   });
 
   test("never includes secrets, API keys, or env vars in the payload", async () => {
+    getMigrationVersion.mockReturnValue(14);
+    checkCacheHealth.mockResolvedValue({
+      connected: true,
+      configured: false,
+      mode: "in-memory",
+    });
+    checkHorizonConnectivity.mockResolvedValue({
+      connected: true,
+      url: "https://horizon-testnet.stellar.org",
+    });
+
     const res = await request(app).get("/health");
 
     const payload = JSON.stringify(res.body).toLowerCase();
