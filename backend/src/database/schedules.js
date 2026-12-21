@@ -13,6 +13,7 @@
  */
 
 import { db, countWrite } from "./core.js";
+import { NOT_DELETED, softDeleteRecord } from "./soft-delete.js";
 
 // ── Schedule CRUD ──────────────────────────────────────────────────────────────
 
@@ -75,7 +76,7 @@ export function getScheduleById(scheduleId) {
   return (
     db
       .prepare(
-        `SELECT * FROM distribution_schedules WHERE id = ?`
+        `SELECT * FROM distribution_schedules WHERE id = ? AND ${NOT_DELETED}`
       )
       .get(scheduleId) ?? null
   );
@@ -93,7 +94,7 @@ export function listSchedulesByContract(contractId, limit = 50, offset = 0) {
   return db
     .prepare(
       `SELECT * FROM distribution_schedules
-       WHERE contractId = ?
+       WHERE contractId = ? AND ${NOT_DELETED}
        ORDER BY createdAt DESC
        LIMIT ? OFFSET ?`
     )
@@ -109,7 +110,7 @@ export function listSchedulesByContract(contractId, limit = 50, offset = 0) {
 export function countSchedulesByContract(contractId) {
   return db
     .prepare(
-      `SELECT COUNT(*) as total FROM distribution_schedules WHERE contractId = ?`
+      `SELECT COUNT(*) as total FROM distribution_schedules WHERE contractId = ? AND ${NOT_DELETED}`
     )
     .get(contractId).total;
 }
@@ -152,7 +153,7 @@ export function updateSchedule(scheduleId, updates) {
 
   const result = db
     .prepare(
-      `UPDATE distribution_schedules SET ${setClauses.join(", ")} WHERE id = ?`
+      `UPDATE distribution_schedules SET ${setClauses.join(", ")} WHERE id = ? AND ${NOT_DELETED}`
     )
     .run(...values);
   countWrite();
@@ -166,12 +167,9 @@ export function updateSchedule(scheduleId, updates) {
  * @param {number} scheduleId
  * @returns {boolean} true if a row was deleted
  */
-export function deleteSchedule(scheduleId) {
-  const result = db
-    .prepare(`DELETE FROM distribution_schedules WHERE id = ?`)
-    .run(scheduleId);
-  countWrite();
-  return result.changes > 0;
+export function deleteSchedule(scheduleId, { actor, reason } = {}) {
+  // Soft delete (#1621): restorable by an admin until the retention purge.
+  return softDeleteRecord("distribution-schedules", scheduleId, { actor, reason });
 }
 
 /**
@@ -226,6 +224,7 @@ export function getDueSchedules(now = new Date()) {
     .prepare(
       `SELECT * FROM distribution_schedules
        WHERE enabled = 1
+         AND ${NOT_DELETED}
          AND nextRunAt IS NOT NULL
          AND nextRunAt <= ?
        ORDER BY nextRunAt ASC`

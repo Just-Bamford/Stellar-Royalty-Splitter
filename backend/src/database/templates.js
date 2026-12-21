@@ -7,6 +7,7 @@
  */
 
 import { db, countWrite } from "./core.js";
+import { NOT_DELETED, softDeleteRecord } from "./soft-delete.js";
 
 function serializeTemplate(row) {
   return {
@@ -44,7 +45,7 @@ export function listTemplates(walletAddress) {
     .prepare(
       `SELECT id, walletAddress, name, allocations, createdAt, updatedAt
        FROM royalty_split_templates
-       WHERE walletAddress = ?
+       WHERE walletAddress = ? AND ${NOT_DELETED}
        ORDER BY createdAt DESC`
     )
     .all(walletAddress);
@@ -60,7 +61,7 @@ export function getTemplateById(id, walletAddress) {
     .prepare(
       `SELECT id, walletAddress, name, allocations, createdAt, updatedAt
        FROM royalty_split_templates
-       WHERE id = ? AND walletAddress = ?`
+       WHERE id = ? AND walletAddress = ? AND ${NOT_DELETED}`
     )
     .get(id, walletAddress);
 
@@ -68,13 +69,15 @@ export function getTemplateById(id, walletAddress) {
 }
 
 /**
- * Delete a template, scoped to its owner.
+ * Delete a template, scoped to its owner. This is a soft delete (#1621): the
+ * row is kept, hidden from normal queries, and can be restored by an admin
+ * until the retention period purges it.
  * Returns true if a row was deleted.
  */
-export function deleteTemplate(id, walletAddress) {
-  const result = db
-    .prepare(`DELETE FROM royalty_split_templates WHERE id = ? AND walletAddress = ?`)
-    .run(id, walletAddress);
-  countWrite();
-  return result.changes > 0;
+export function deleteTemplate(id, walletAddress, { reason } = {}) {
+  return softDeleteRecord("templates", id, {
+    actor: walletAddress,
+    reason,
+    scope: { column: "walletAddress", value: walletAddress },
+  });
 }

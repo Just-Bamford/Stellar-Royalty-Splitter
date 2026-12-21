@@ -37,6 +37,7 @@ Because the environment wins, a runtime override for a key that is also set in t
 | `REQUEST_TIMEOUT_MS` | integer | `30000` | 1000 – 600000 | no | Time before a request is answered with 503. |
 | `KEEP_ALIVE_TIMEOUT_MS` | integer | `35000` | 1000 – 600000 | no | HTTP keep-alive timeout. |
 | `HEADERS_TIMEOUT_MS` | integer | `40000` | 1000 – 600000 | no | HTTP headers timeout; must exceed KEEP_ALIVE_TIMEOUT_MS. |
+| `SOFT_DELETE_RETENTION_DAYS` | integer | `30` | 30 – 3650 | yes | Days a soft-deleted record stays restorable before it is permanently removed. |
 | `ADMIN_ROTATE_TOKEN` | string | _unset_ | — | no | Bearer token for legacy admin endpoints. Never returned by the API. |
 
 `HEADERS_TIMEOUT_MS` must also be greater than `KEEP_ALIVE_TIMEOUT_MS`.

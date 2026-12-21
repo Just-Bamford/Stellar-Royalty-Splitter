@@ -246,7 +246,8 @@ paymentSchedulesRouter.delete("/:id", (req, res) => {
     return sendError(res, 404, "schedule_not_found", `No payment schedule with id ${id}`);
   }
 
-  deletePaymentSchedule(id);
+  // Soft delete (#1621): restorable through the admin API until purged.
+  deletePaymentSchedule(id, { actor: "system", reason: typeof (req.body?.reason ?? req.query.reason) === "string" ? String(req.body?.reason ?? req.query.reason).slice(0, 500) : undefined });
 
   addAuditLog(existing.contractId, "payment_schedule_deleted", "system", {
     scheduleId: id,

@@ -198,7 +198,8 @@ schedulesRouter.delete("/:id", (req, res) => {
   const existing = getScheduleById(id);
   if (!existing) return scheduleNotFound(res, id);
 
-  deleteSchedule(id);
+  // Soft delete (#1621): restorable through the admin API until purged.
+  deleteSchedule(id, { actor: existing.walletAddress, reason: typeof (req.body?.reason ?? req.query.reason) === "string" ? String(req.body?.reason ?? req.query.reason).slice(0, 500) : undefined });
 
   addAuditLog(existing.contractId, "schedule_deleted", existing.walletAddress, {
     scheduleId: id,

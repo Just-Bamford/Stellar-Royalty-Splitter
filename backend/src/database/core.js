@@ -4,6 +4,7 @@ import { fileURLToPath } from "url";
 import logger from "../logger.js";
 import { registerFieldEncryptor } from "../middleware/field-encryptor.js";
 import { useConfigDatabase } from "../config/index.js";
+import { addSoftDeleteColumns } from "./soft-delete.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const dbPath = process.env.DATABASE_PATH ?? path.join(__dirname, "..", "..", "audit.db");
@@ -1247,6 +1248,13 @@ export function initializeDatabase() {
         CREATE INDEX IF NOT EXISTS idx_app_config_history_key
           ON app_config_history(key, changedAt DESC);
       `,
+    },
+    {
+      // #1621: soft deletes. Adds deletedAt / deletedBy / deleteReason to the
+      // user-deletable tables (only those that exist) and the deletion_log
+      // audit table. Idempotent, see addSoftDeleteColumns.
+      version: 30,
+      apply: () => addSoftDeleteColumns(db),
     },
     ];
 

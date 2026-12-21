@@ -13,6 +13,7 @@
  */
 
 import { db, countWrite } from "./core.js";
+import { NOT_DELETED, softDeleteRecord } from "./soft-delete.js";
 
 export const SCHEDULE_TYPES = /** @type {const} */ (["monthly", "biweekly", "weekly", "custom"]);
 
@@ -91,7 +92,7 @@ export function getPaymentSchedule(id) {
              dayOfMonth, dayOfWeek, intervalDays, anchorDate,
              hourOfDay, timezone, enabled, lastRunAt, nextRunAt, metadata,
              createdAt, updatedAt
-      FROM payment_schedules WHERE id = ?
+      FROM payment_schedules WHERE id = ? AND ${NOT_DELETED}
     `).get(id)
   );
 }
@@ -109,7 +110,7 @@ export function listPaymentSchedules(contractId = null, { includeDisabled = fals
            dayOfMonth, dayOfWeek, intervalDays, anchorDate,
            hourOfDay, timezone, enabled, lastRunAt, nextRunAt, metadata,
            createdAt, updatedAt
-    FROM payment_schedules WHERE 1=1
+    FROM payment_schedules WHERE ${NOT_DELETED}
   `;
   const params = [];
 
@@ -132,7 +133,7 @@ export function listPaymentSchedules(contractId = null, { includeDisabled = fals
  * Count schedule templates for a contract.
  */
 export function countPaymentSchedules(contractId = null, { includeDisabled = false } = {}) {
-  let sql = "SELECT COUNT(*) as total FROM payment_schedules WHERE 1=1";
+  let sql = `SELECT COUNT(*) as total FROM payment_schedules WHERE ${NOT_DELETED}`;
   const params = [];
   if (contractId) { sql += " AND contractId = ?"; params.push(contractId); }
   if (!includeDisabled) { sql += " AND enabled = 1"; }
@@ -182,13 +183,15 @@ export function disablePaymentSchedule(id) {
 }
 
 /**
- * Permanently delete a schedule.
+ * Delete a schedule. This is a soft delete (#1621): the row is hidden from
+ * normal queries and restorable by an admin until the retention purge.
  *
  * @param {number} id
+ * @param {{ actor?: string, reason?: string }} [options]
+ * @returns {boolean} true if a live schedule was deleted
  */
-export function deletePaymentSchedule(id) {
-  db.prepare("DELETE FROM payment_schedules WHERE id = ?").run(id);
-  countWrite();
+export function deletePaymentSchedule(id, { actor, reason } = {}) {
+  return softDeleteRecord("payment-schedules", id, { actor, reason });
 }
 
 // ─── Scheduler helpers ────────────────────────────────────────────────────────
@@ -207,6 +210,7 @@ export function getSchedulesDue(nowIso) {
            createdAt, updatedAt
     FROM payment_schedules
     WHERE enabled = 1
+      AND ${NOT_DELETED}
       AND nextRunAt IS NOT NULL
       AND nextRunAt <= ?
     ORDER BY nextRunAt ASC
@@ -257,7 +261,7 @@ export function getUpcomingSchedules(contractId = null, limit = 10) {
     SELECT id, name, type, contractId, tokenId, walletAddress,
            hourOfDay, timezone, nextRunAt, lastRunAt
     FROM payment_schedules
-    WHERE enabled = 1 AND nextRunAt IS NOT NULL
+    WHERE enabled = 1 AND ${NOT_DELETED} AND nextRunAt IS NOT NULL
   `;
   const params = [];
   if (contractId) { sql += " AND contractId = ?"; params.push(contractId); }

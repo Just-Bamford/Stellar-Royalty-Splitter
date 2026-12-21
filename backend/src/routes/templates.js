@@ -109,7 +109,8 @@ templatesRouter.delete("/:id", (req, res) => {
     return sendError(res, 400, "invalid_stellar_address", "Invalid Stellar address format");
   }
 
-  const deleted = deleteTemplate(id, walletAddress);
+  // Soft delete (#1621): restorable through the admin API until purged.
+  const deleted = deleteTemplate(id, walletAddress, { reason: typeof (req.body?.reason ?? req.query.reason) === "string" ? String(req.body?.reason ?? req.query.reason).slice(0, 500) : undefined });
   if (!deleted) {
     return sendError(res, 404, "not_found", "Template not found");
   }

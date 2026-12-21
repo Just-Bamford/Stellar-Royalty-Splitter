@@ -52,6 +52,7 @@ export const CONFIG_OPTIONS = [
   { key: "REQUEST_TIMEOUT_MS", type: "integer", min: 1000, max: 600000, default: 30000, description: "Time before a request is answered with 503." },
   { key: "KEEP_ALIVE_TIMEOUT_MS", type: "integer", min: 1000, max: 600000, default: 35000, description: "HTTP keep-alive timeout." },
   { key: "HEADERS_TIMEOUT_MS", type: "integer", min: 1000, max: 600000, default: 40000, description: "HTTP headers timeout; must exceed KEEP_ALIVE_TIMEOUT_MS." },
+  { key: "SOFT_DELETE_RETENTION_DAYS", type: "integer", min: 30, max: 3650, default: 30, runtime: true, description: "Days a soft-deleted record stays restorable before it is permanently removed." },
   { key: "ADMIN_ROTATE_TOKEN", type: "string", optional: true, secret: true, description: "Bearer token for legacy admin endpoints." },
 ];
 

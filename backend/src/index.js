@@ -38,6 +38,8 @@ import { startHealthMonitor, stopHealthMonitor } from "./database/health-monitor
 import { createGracefulShutdownHandler, shutdownMiddleware } from "./shutdown.js";
 import { adminRouter } from "./routes/admin.js";
 import { createAdminConfigRouter } from "./routes/admin-config.js";
+import { createAdminDeletedRouter } from "./routes/admin-deleted.js";
+import { purgeExpiredSoftDeletes } from "./database/soft-delete.js";
 import { getConfig, validateConfig } from "./config/index.js";
 import { snapshotRouter } from "./routes/snapshots.js";
 import apiDocsRouter from "./routes/api-docs.js";
@@ -171,6 +173,22 @@ const logRetentionInterval = setInterval(
 );
 logRetentionInterval.unref?.();
 pruneApplicationLogs(getConfig("LOG_RETENTION_DAYS"));
+
+// #1621: permanently remove records soft-deleted longer than the retention
+// period. Runs daily; the retention is read on every run so a runtime change
+// to SOFT_DELETE_RETENTION_DAYS applies to the next run.
+function runSoftDeletePurge() {
+  try {
+    const result = purgeExpiredSoftDeletes(getConfig("SOFT_DELETE_RETENTION_DAYS"));
+    if (Object.values(result.purged).some((n) => n > 0)) {
+      logger.info("Purged expired soft-deleted records", result);
+    }
+  } catch (error) {
+    logger.error("Soft-delete purge failed", { error: error.message });
+  }
+}
+const softDeletePurgeInterval = setInterval(runSoftDeletePurge, 24 * 60 * 60 * 1000);
+softDeletePurgeInterval.unref?.();
 
 // Start database connection health monitor (#496)
 startHealthMonitor();
@@ -644,6 +662,8 @@ const adminLimiter = rateLimit({
 app.use("/admin", adminLimiter);
 // Runtime configuration (#1618)
 app.use("/admin/config", createAdminConfigRouter());
+// Soft-deleted data: list, restore, purge (#1621)
+app.use("/admin/deleted", createAdminDeletedRouter());
 app.use("/admin/audit-trail", auditTrailRouter);
 app.use("/admin/permissions", permissionsRouter);
 app.use("/admin", adminRouter);
