@@ -14,6 +14,25 @@ import { invalidateContractCaches } from "../cache-invalidation.js";
 import { recordTransactionFailure, recordTransactionSuccess } from "../metrics.js";
 import logger from "../logger.js";
 import { broadcastToContract } from "../websocket.js";
+import { runWithRetry } from "../services/transaction-retry.js";
+
+export const BATCH_BUILD_OPERATION = "batchDistributeBuild";
+
+/**
+ * Register each operation with a fresh builder and build the XDRs. Shared by
+ * the request path and the manual retry of a stored failure (#1636).
+ */
+export async function buildBatchOperations(walletAddress, operations) {
+  const builder = new BatchTransactionBuilder(walletAddress);
+  for (const op of operations) {
+    builder.add({
+      contractId: op.contractId,
+      method: "distribute",
+      args: [addressToScVal(op.tokenId)],
+    });
+  }
+  return builder.build();
+}
 
 export const batchDistributeRouter = Router();
 
@@ -68,19 +87,23 @@ batchDistributeRouter.post(
         );
       }
 
-      // Phase 1 — register operations with the builder (no DB writes yet).
-      const builder = new BatchTransactionBuilder(walletAddress);
-      const preparedOps = operations.map((op) => {
-        builder.add({
-          contractId: op.contractId,
-          method: "distribute",
-          args: [addressToScVal(op.tokenId)],
-        });
-        return { contractId: op.contractId, tokenId: op.tokenId };
-      });
+      const preparedOps = operations.map((op) => ({ contractId: op.contractId, tokenId: op.tokenId }));
 
-      // Phase 2 — build XDR first; only write DB records after a successful build.
-      const built = await builder.build();
+      // Phase 1 — build XDR first (no DB writes yet). Building is read-only RPC
+      // work, so transient failures are retried with backoff (#1636). Exhausted
+      // failures are stored for manual retry and the error is passed on.
+      const retry = await runWithRetry({
+        operationType: BATCH_BUILD_OPERATION,
+        context: { walletAddress, payload: { walletAddress, operations } },
+        operation: () => buildBatchOperations(walletAddress, operations),
+      });
+      if (!retry.ok) {
+        retry.error.failedTransactionId = retry.failedTransactionId;
+        throw retry.error;
+      }
+      const built = retry.value;
+
+      // Phase 2 — only write DB records after a successful build.
 
       // Phase 3 — build succeeded, now record transactions.
       const pending = preparedOps.map((op) => ({

@@ -1264,6 +1264,29 @@ export function initializeDatabase() {
         );
       `,
     },
+    {
+      // #1636: failed transactions stored for manual retry, with attempt count
+      // and last error. Each automatic or manual attempt is also written to the
+      // audit trail by services/transaction-retry.js.
+      version: 29,
+      sql: `
+        CREATE TABLE IF NOT EXISTS failed_transactions (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          operationType TEXT NOT NULL,
+          walletAddress TEXT,
+          contractId TEXT,
+          payload TEXT NOT NULL DEFAULT '{}',
+          errorMessage TEXT,
+          attempts INTEGER NOT NULL DEFAULT 1,
+          status TEXT NOT NULL DEFAULT 'failed'
+            CHECK(status IN ('failed', 'retried', 'succeeded')),
+          createdAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+          updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS idx_failed_transactions_status
+          ON failed_transactions(status, createdAt DESC);
+      `,
+    },
     ];
 
   for (const migration of migrations) {
