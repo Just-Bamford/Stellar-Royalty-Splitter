@@ -41,6 +41,7 @@ import { createGracefulShutdownHandler, shutdownMiddleware } from "./shutdown.js
 import { createProcessErrorHandlers } from "./process-error-handlers.js";
 import { adminRouter } from "./routes/admin.js";
 import { failedTransactionsRouter } from "./routes/failed-transactions.js";
+import { bulkOperationsRouter } from "./routes/bulk-operations.js";
 import { snapshotRouter } from "./routes/snapshots.js";
 import { communicationsRouter } from "./routes/communications.js";
 import { metricsRouter } from "./routes/metrics.js";
@@ -655,6 +656,7 @@ app.use("/admin", adminLimiter);
 app.use("/admin/audit-trail", auditTrailRouter);
 app.use("/admin/permissions", permissionsRouter);
 app.use("/admin/failed-transactions", failedTransactionsRouter);
+app.use("/admin/bulk-operations", bulkOperationsRouter);
 app.use("/admin", adminRouter);
 app.use("/admin/api-keys", adminLimiter);
 app.use("/admin/api-keys", adminApiKeysRouter);

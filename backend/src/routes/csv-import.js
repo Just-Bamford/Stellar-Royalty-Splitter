@@ -15,6 +15,8 @@ import {
   getImportSummary,
 } from "../database/csv-import.js";
 import { addAuditLog } from "../database/audit.js";
+import { processInBatches } from "../services/bulk-operations.js";
+import { defaultOperationRegistry } from "../services/bulk-operations-registry.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const uploadsDir = path.join(__dirname, "..", "..", "uploads", "csv-imports");
@@ -107,7 +109,9 @@ csvImportRouter.post("/preview", upload.single("file"), (req, res) => {
   }
 });
 
-csvImportRouter.post("/import", upload.single("file"), (req, res) => {
+csvImportRouter.post("/import", upload.single("file"), async (req, res) => {
+  let operation = null;
+  let csvImport = null;
   try {
     if (!req.file) {
       return sendError(res, 400, "upload_error", "No CSV file uploaded");
@@ -120,38 +124,56 @@ csvImportRouter.post("/import", upload.single("file"), (req, res) => {
     const csvContent = fs.readFileSync(req.file.path, "utf-8");
     const rows = parseCsv(csvContent);
     const validation = validateCsvRows(rows);
+    const totalRows = validation.valid.length + validation.errors.length;
 
-    const csvImport = createCsvImport(
+    csvImport = createCsvImport(
       contractId,
       req.file.originalname,
-      validation.valid.length + validation.errors.length,
+      totalRows,
       importedBy ?? "unknown"
     );
 
     let successCount = 0;
     let errorCount = 0;
 
-    for (const row of validation.valid) {
-      addImportResult(csvImport.id, row.rowIndex, row.address, row.share, "success", null);
-      successCount++;
-    }
+    // Rows are written in batches of at most 500 (#1635). Progress and cancel
+    // go through the bulk operation registry; the upload is deleted on every
+    // outcome by the release callback.
+    operation = defaultOperationRegistry.create({ type: "csv_import", total: totalRows });
+    const allRows = [
+      ...validation.valid.map((row) => ({ ...row, status: "success", error: null })),
+      ...validation.errors.map((row) => ({ ...row, status: "error", error: row.error })),
+    ];
+    await processInBatches({
+      registry: defaultOperationRegistry,
+      operation,
+      items: allRows,
+      batchSize: 500,
+      release: () => {
+        try { fs.rmSync(req.file.path, { force: true }); } catch { /* ignore cleanup errors */ }
+      },
+      handler: (batch) => {
+        for (const row of batch) {
+          if (row.status === "success") {
+            addImportResult(csvImport.id, row.rowIndex, row.address, row.share, "success", null);
+            successCount++;
+          } else {
+            addImportResult(csvImport.id, row.rowIndex, row.address ?? "", row.share ?? 0, "error", row.error);
+            errorCount++;
+          }
+        }
+      },
+    });
 
-    for (const row of validation.errors) {
-      addImportResult(
-        csvImport.id,
-        row.rowIndex,
-        row.address ?? "",
-        row.share ?? 0,
-        "error",
-        row.error
-      );
-      errorCount++;
-    }
-
-    if (errorCount === 0) {
-      markImportSuccess(csvImport.id);
+    const finished = defaultOperationRegistry.get(operation.id);
+    if (finished.status === "completed") {
+      if (errorCount === 0) {
+        markImportSuccess(csvImport.id);
+      } else {
+        markImportFailed(csvImport.id, `${errorCount} row(s) had errors`);
+      }
     } else {
-      markImportFailed(csvImport.id, `${errorCount} row(s) had errors`);
+      markImportFailed(csvImport.id, `Import ${finished.status}`);
     }
 
     addAuditLog(
@@ -160,28 +182,32 @@ csvImportRouter.post("/import", upload.single("file"), (req, res) => {
       importedBy ?? "unknown",
       JSON.stringify({
         fileName: req.file.originalname,
-        totalRows: validation.valid.length + validation.errors.length,
+        totalRows,
         successCount,
         errorCount,
         importId: csvImport.id,
+        status: finished.status,
       })
     );
 
-    fs.unlinkSync(req.file.path);
-
     res.json({
-      success: true,
+      success: finished.status === "completed",
       data: {
         importId: csvImport.id,
+        operationId: operation.id,
+        status: finished.status,
         fileName: req.file.originalname,
         summary: {
-          total: validation.valid.length + validation.errors.length,
+          total: totalRows,
           successCount,
           errorCount,
         },
       },
     });
   } catch (err) {
+    if (csvImport) {
+      try { markImportFailed(csvImport.id, err.message); } catch { /* keep original error */ }
+    }
     sendError(res, 500, "import_error", err.message);
   }
 });
