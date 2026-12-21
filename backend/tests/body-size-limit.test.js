@@ -1,8 +1,8 @@
 // Tests for request body size validation and DoS protection (#426).
 //
 // Covers all acceptance criteria:
-//   ✓ Max JSON body size enforced (10 KB)
-//   ✓ Max multipart body size enforced (50 KB)
+//   ✓ Max JSON body size enforced (1 MB default, #1626)
+//   ✓ Max multipart/upload body size enforced (100 MB default, #1626)
 //   ✓ 413 returned for oversized bodies
 //   ✓ Rate limiting on repeated validation failures (429 after threshold)
 //   ✓ Logging tracks rejected payloads
@@ -114,8 +114,8 @@ describe("JSON body size enforcement", () => {
     expect(res.body.received).toBe(true);
   });
 
-  test("returns 413 for a JSON body exceeding 10 KB default limit", async () => {
-    // Use a real 10 KB limit to validate the acceptance-criteria constant
+  test("returns 413 for a JSON body exceeding the 1 MB default limit", async () => {
+    // Use the real default limit to validate the acceptance-criteria constant
     const bigApp = buildTestApp({ jsonLimit: MAX_JSON_BYTES, multipartLimit: MAX_MULTIPART_BYTES });
     const oversized = JSON.stringify({ padding: "x".repeat(MAX_JSON_BYTES + 100) });
 
@@ -140,7 +140,8 @@ describe("JSON body size enforcement", () => {
     expect(res.body).toMatchObject({
       status: 413,
       code: "payload_too_large",
-      message: "Payload too large",
+      message: "Payload size exceeds 200 bytes limit", // names the limit (#1626)
+      limit: 200,
     });
   });
 
@@ -212,9 +213,11 @@ describe("Multipart body size enforcement", () => {
     expect(res.body.code).toBe("payload_too_large");
   });
 
-  test("returns 413 for oversized multipart body exceeding 50 KB default limit", async () => {
-    const bigApp = buildTestApp({ jsonLimit: MAX_JSON_BYTES, multipartLimit: MAX_MULTIPART_BYTES });
-    const oversized = Buffer.alloc(MAX_MULTIPART_BYTES + 1000, "x");
+  test("returns 413 for oversized multipart body exceeding the upload limit", async () => {
+    // The 100 MB default is checked in request-size.test.js; a smaller limit
+    // keeps this test from sending 100 MB over loopback.
+    const bigApp = buildTestApp({ jsonLimit: MAX_JSON_BYTES, multipartLimit: 64 * 1024 });
+    const oversized = Buffer.alloc(64 * 1024 + 1000, "x");
 
     const res = await request(bigApp)
       .post("/upload")

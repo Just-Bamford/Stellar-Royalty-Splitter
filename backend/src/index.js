@@ -62,6 +62,7 @@ import { loadAllPlugins, startHotReload } from "./plugins/plugin-loader.js";
 import { attachRole } from "./middleware/rbac.js";
 import { attachRbacIdentity } from "./middleware/rbac-check.js";
 import { permissionsRouter } from "./routes/permissions.js";
+import { createBodySizeLimiters } from "./body-size-limit.js";
 import { csvImportRouter } from "./routes/csv-import.js";
 import { quickbooksRouter } from "./routes/accounting/quickbooks.js";
 import { contributorTaxRouter } from "./routes/contributor-tax.js";
@@ -379,16 +380,17 @@ app.use((req, _res, next) => {
   next();
 });
 
-// Global max request body size ÔÇö configurable via env, defaults to prior hardcoded value.
-const MAX_REQUEST_BODY_SIZE = process.env.MAX_REQUEST_BODY_SIZE ?? "10kb";
-// `verify` stashes the raw request bytes on every request (cheap ÔÇö the
+// Request body size limits (#1626): JSON bodies default to 1 MB
+// (MAX_JSON_BODY_BYTES, or the older MAX_REQUEST_BODY_SIZE), file uploads and
+// other non-JSON bodies to 100 MB (MAX_UPLOAD_BODY_BYTES). Oversized requests
+// get 413 "payload_too_large" naming the limit; repeat offenders get 429.
+// `verify` stashes the raw request bytes on every request (cheap — the
 // buffer is already in memory from parsing). Routes that need to verify an
 // HMAC signature over the exact bytes the sender signed (e.g.
 // routes/marketplaces/opensea.js) read req.rawBody instead of re-serializing
 // req.body, which would not byte-for-byte match the original payload.
 app.use(
-  express.json({
-    limit: MAX_REQUEST_BODY_SIZE,
+  ...createBodySizeLimiters({
     verify: (req, _res, buf) => {
       req.rawBody = buf.toString("utf8");
     },

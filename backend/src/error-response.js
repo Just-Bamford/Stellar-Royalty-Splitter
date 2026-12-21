@@ -71,6 +71,10 @@ export function errorHandler(err, _req, res, _next) {
   if (err.type === "entity.too.large") {
     return sendError(res, 413, "payload_too_large", "Payload too large");
   }
+  // multer rejects an upload larger than the route's fileSize limit (#1626).
+  if (err.name === "MulterError" && err.code === "LIMIT_FILE_SIZE") {
+    return sendError(res, 413, "payload_too_large", "Uploaded file exceeds the size limit for this endpoint");
+  }
   logger.error(err);
 
   // Structured errors thrown by stellar.js (Soroban / RPC errors)

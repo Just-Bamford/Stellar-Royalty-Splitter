@@ -3,8 +3,30 @@
 Base URL: `http://localhost:3001` (default)
 
 All JSON POST bodies must use `Content-Type: application/json`.
-JSON request bodies are limited to `10kb`; oversized requests return `413 Payload Too Large`.
 Mutating JSON requests (`POST`, `PUT`, and `PATCH`) are subject to a **Request Complexity Budget** (default limit: `1000`, configured via `REQUEST_COMPLEXITY_LIMIT`). Requests exceeding this limit return `400 Bad Request` (`code: request_too_complex`).
+
+### Request size limits (#1626)
+
+Limits are enforced by middleware before any route handler runs.
+
+| Body | Default | Environment variable |
+| --- | --- | --- |
+| JSON (`application/json`) | 1 MB | `MAX_JSON_BODY_BYTES` (older name: `MAX_REQUEST_BODY_SIZE`) |
+| File uploads and other non-JSON bodies | 100 MB | `MAX_UPLOAD_BODY_BYTES` |
+
+Values are byte counts or sizes with a unit (`512kb`, `1mb`). A body exactly at the limit is accepted; one byte more is rejected with `413` and a message naming the limit:
+
+```json
+{
+  "status": 413,
+  "code": "payload_too_large",
+  "message": "Payload size exceeds 1 MB limit",
+  "error": "Payload size exceeds 1 MB limit",
+  "limit": 1048576
+}
+```
+
+Some endpoints are stricter: `POST /api/v1/initialize` caps its body at 10 KB, CSV imports at 5 MB per file and tax-document uploads at 10 MB per file. A client that keeps sending oversized bodies gets `429 too_many_requests`.
 
 ## Error responses
 

@@ -15,7 +15,7 @@ import { eventsRouter, commandsRouter } from "../src/routes/events.js";
 
 const app = express();
 
-// Body size limits mirror production: 10 KB JSON, 50 KB multipart (#426)
+// Body size limits mirror production: 1 MB JSON, 100 MB uploads (#426, #1626)
 app.use(...createBodySizeLimiters());
 
 app.use("/api/v1/initialize", initializeRouter);

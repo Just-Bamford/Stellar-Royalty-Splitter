@@ -1,12 +1,12 @@
 // Body size validation and DoS protection middleware (#426).
 //
 // Responsibilities:
-//   1. Cap JSON bodies at MAX_JSON_BODY_BYTES (default 10 KB) — replaces the
-//      bare express.json() call in index.js. The express.json `limit` option
+//   1. Cap JSON bodies at MAX_JSON_BODY_BYTES (default 1 MB, #1626) — replaces
+//      the bare express.json() call in index.js. The express.json `limit` option
 //      triggers an `entity.too.large` error, which this module intercepts to
 //      add logging, metrics, and DoS rate-limiting before the 413 fires.
-//   2. Cap multipart/form-data (and other non-JSON) bodies at
-//      MAX_MULTIPART_BODY_BYTES (default 50 KB) via a streaming byte counter.
+//   2. Cap multipart/form-data (and other non-JSON) bodies — file uploads — at
+//      MAX_UPLOAD_BODY_BYTES (default 100 MB, #1626) via a streaming byte counter.
 //      These bodies bypass the JSON parser entirely, so we need our own guard.
 //   3. Rate-limit IPs that repeatedly send oversized payloads (DoS signal).
 //   4. Log every rejected request with enough detail for incident investigation.
@@ -19,15 +19,52 @@ import { sendError } from "./error-response.js";
 import { recordOversizedRequest, recordDoSRejection } from "./metrics.js";
 
 // ---------------------------------------------------------------------------
-// Size constants — overridable via env for staging/test environments
+// Size constants — overridable via env (#1626)
 // ---------------------------------------------------------------------------
-export const MAX_JSON_BYTES = parseInt(
-  process.env.MAX_JSON_BODY_BYTES ?? String(10 * 1024), // 10 KB
-  10,
+export const DEFAULT_JSON_LIMIT_BYTES = 1024 * 1024; // 1 MB
+export const DEFAULT_UPLOAD_LIMIT_BYTES = 100 * 1024 * 1024; // 100 MB
+
+const UNITS = { b: 1, kb: 1024, mb: 1024 ** 2, gb: 1024 ** 3 };
+
+/**
+ * Parses a size given as a byte count ("1048576", 1048576) or with a unit
+ * ("10kb", "1mb", "100 MB"). Returns `fallback` for missing or invalid values.
+ */
+export function parseByteSize(value, fallback) {
+  if (value === undefined || value === null || value === "") return fallback;
+  if (typeof value === "number") return Number.isFinite(value) && value > 0 ? Math.floor(value) : fallback;
+  const m = /^\s*(\d+(?:\.\d+)?)\s*(b|kb|mb|gb)?\s*$/i.exec(String(value));
+  if (!m) return fallback;
+  const bytes = Math.floor(parseFloat(m[1]) * UNITS[(m[2] ?? "b").toLowerCase()]);
+  return bytes > 0 ? bytes : fallback;
+}
+
+/** Human-readable size for error messages: 1048576 -> "1 MB", 10240 -> "10 KB". */
+export function formatByteSize(bytes) {
+  for (const [unit, size] of [["GB", UNITS.gb], ["MB", UNITS.mb], ["KB", UNITS.kb]]) {
+    if (bytes >= size) {
+      const value = bytes / size;
+      return `${Number.isInteger(value) ? value : value.toFixed(1)} ${unit}`;
+    }
+  }
+  return `${bytes} bytes`;
+}
+
+/** The 413 message clients see, naming the limit they exceeded. */
+export function payloadTooLargeMessage(limitBytes) {
+  return `Payload size exceeds ${formatByteSize(limitBytes)} limit`;
+}
+
+// MAX_JSON_BODY_BYTES wins; MAX_REQUEST_BODY_SIZE ("10kb", "1mb", ...) is the
+// older name still read from existing deployments' .env files.
+export const MAX_JSON_BYTES = parseByteSize(
+  process.env.MAX_JSON_BODY_BYTES ?? process.env.MAX_REQUEST_BODY_SIZE,
+  DEFAULT_JSON_LIMIT_BYTES,
 );
-export const MAX_MULTIPART_BYTES = parseInt(
-  process.env.MAX_MULTIPART_BODY_BYTES ?? String(50 * 1024), // 50 KB
-  10,
+// MAX_UPLOAD_BODY_BYTES wins; MAX_MULTIPART_BODY_BYTES is the older name.
+export const MAX_MULTIPART_BYTES = parseByteSize(
+  process.env.MAX_UPLOAD_BODY_BYTES ?? process.env.MAX_MULTIPART_BODY_BYTES,
+  DEFAULT_UPLOAD_LIMIT_BYTES,
 );
 
 // ---------------------------------------------------------------------------
@@ -89,7 +126,7 @@ function rejectOversized(req, res, dosLimiter, meta) {
   // exhaust their per-IP allowance, otherwise respond with 413.
   dosLimiter(req, res, () => {
     if (!res.headersSent) {
-      sendError(res, 413, "payload_too_large", "Payload too large");
+      sendError(res, 413, "payload_too_large", payloadTooLargeMessage(meta.limit), { limit: meta.limit });
     }
   });
 }
@@ -177,7 +214,7 @@ export function buildJsonErrorInterceptor(jsonLimit, dosLimiter) {
     // violations the DoS limiter responds 429 instead.
     dosLimiter(req, res, () => {
       if (!res.headersSent) {
-        sendError(res, 413, "payload_too_large", "Payload too large");
+        sendError(res, 413, "payload_too_large", payloadTooLargeMessage(jsonLimit), { limit: jsonLimit });
       }
     });
   };
@@ -196,19 +233,24 @@ export function createBodySizeLimiters({
   jsonLimit = MAX_JSON_BYTES,
   multipartLimit = MAX_MULTIPART_BYTES,
   captureRawBody = false,
+  verify,
 } = {}) {
   const dosLimiter = buildDoSLimiter();
 
   // When captureRawBody is true (e.g. in tests or when signature verification
   // is enabled) we stash the raw bytes on req.rawBody so the signature
   // middleware can verify them against the canonical wire representation.
+  // A caller-supplied `verify` (index.js keeps req.rawBody as a string for
+  // webhook HMAC checks) takes precedence over captureRawBody.
   const jsonParser = express.json({
     limit: `${jsonLimit}b`,
-    ...(captureRawBody && {
-      verify: (req, _res, buf) => {
-        req.rawBody = buf;
-      },
-    }),
+    ...(verify
+      ? { verify }
+      : captureRawBody && {
+          verify: (req, _res, buf) => {
+            req.rawBody = buf;
+          },
+        }),
   });
   const jsonErrorInterceptor = buildJsonErrorInterceptor(jsonLimit, dosLimiter);
   const multipartSizeGuard = buildRawBodySizeGuard(multipartLimit, dosLimiter);
