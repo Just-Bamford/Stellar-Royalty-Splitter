@@ -43,11 +43,29 @@ export function getRateLimitConfig(env = process.env) {
       key: "x-api-key when present, otherwise client IP",
       env: ["RATE_LIMIT_SIMULATE_WINDOW_MS", "RATE_LIMIT_SIMULATE_MAX"],
     },
+    login: {
+      windowMs: int(env.RATE_LIMIT_LOGIN_WINDOW_MS ?? env.RATE_LIMIT_WINDOW_MS, 60_000),
+      max: int(env.RATE_LIMIT_LOGIN_MAX, 5),
+      key: "client IP",
+      env: ["RATE_LIMIT_LOGIN_WINDOW_MS", "RATE_LIMIT_LOGIN_MAX"],
+    },
+    mutation: {
+      windowMs,
+      max: int(env.RATE_LIMIT_MUTATION_MAX, 100),
+      key: "x-api-key, x-user-id or authenticated user; otherwise client IP",
+      env: ["RATE_LIMIT_WINDOW_MS", "RATE_LIMIT_MUTATION_MAX"],
+    },
+    export: {
+      windowMs,
+      max: int(env.RATE_LIMIT_EXPORT_MAX, 2),
+      key: "x-api-key, x-user-id or authenticated user; otherwise client IP",
+      env: ["RATE_LIMIT_WINDOW_MS", "RATE_LIMIT_EXPORT_MAX"],
+    },
     admin: {
-      windowMs: 60_000,
+      windowMs: int(env.RATE_LIMIT_ADMIN_WINDOW_MS, 60_000),
       max: int(env.RATE_LIMIT_ADMIN_MAX, 5),
       key: "client IP",
-      env: ["RATE_LIMIT_ADMIN_MAX"],
+      env: ["RATE_LIMIT_ADMIN_WINDOW_MS", "RATE_LIMIT_ADMIN_MAX"],
     },
   };
 }

@@ -97,6 +97,12 @@ import {
 } from "./services/audit-trail.js";
 import { setSecondaryRoyaltyPoolSource } from "./metrics.js";
 import { httpMetricsMiddleware } from "./middleware/http-metrics.js";
+import {
+  exportLimiter,
+  loginLimiter,
+  mutationLimiter,
+  rateLimitHeaders,
+} from "./middleware/endpoint-rate-limit.js";
 import { responseTimeMiddleware } from "./middleware/response-time.js";
 import { createTrafficShadowMiddleware } from "./middleware/traffic-shadow.js";
 import { deprecationTrackingMiddleware, stopDeprecationTracking } from "./middleware/deprecation-tracking.js";
@@ -183,6 +189,8 @@ startHealthMonitor();
 
 const app = express();
 
+// Rate-limit headers on every response, including unmatched routes.
+app.use(rateLimitHeaders);
 
 const marketplaceDiscoveryRoutes = require('./routes/marketplaces/discovery');
 app.use('/api/v1/marketplaces', marketplaceDiscoveryRoutes);
@@ -414,6 +422,10 @@ app.use(attachRole);
 app.use(attachRbacIdentity);
 app.use(attachLogIdentity);
 
+// Per-user limit on all mutating requests (100/min by default). Narrower
+// write limiters below still apply to the endpoints they guard.
+app.use(mutationLimiter);
+
 // Resolve feature flags for every request (#1075)
 app.use(attachFeatureFlags);
 
@@ -456,6 +468,9 @@ app.use("/api/v1/analytics", readLimiter);
 app.use("/api/v1/history", readLimiter);
 app.use("/api/v1/archive", readLimiter);
 app.use("/api/v1/audit", readLimiter);
+
+// Export endpoints are expensive; cap them per user independently of reads.
+app.use(/\/[^/]*export/i, exportLimiter);
 
 // Ed25519 signature verification on all write endpoints (#392).
 // Set SIGNATURE_VERIFICATION_ENABLED=false to log-only during rollout.
@@ -630,6 +645,9 @@ app.use("/api/v1/treasury", treasuryRouter);
 // Environmental impact tracking and carbon offsets (#1064)
 app.use("/api/v1/carbon", writeLimiter);
 app.use("/api/v1", carbonRouter);
+
+// Authentication/token endpoints get a strict per-IP limit to slow brute force.
+app.use(["/admin/rotate-key", "/admin/key-status", "/admin/api-keys"], loginLimiter);
 
 // Admin operations (separate from /api/v1; protected by ADMIN_ROTATE_TOKEN)
 const RATE_LIMIT_ADMIN_WINDOW_MS = RATE_LIMITS.admin.windowMs;
