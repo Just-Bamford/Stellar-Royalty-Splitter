@@ -14,18 +14,82 @@ export interface OfflineWatcherHandle {
   stop: () => void;
 }
 
+export interface RegisterServiceWorkerOptions {
+  /**
+   * Called once a new version of the app has been downloaded and is waiting
+   * to take over (#1615). Call `applyUpdate()` to activate it and reload.
+   */
+  onUpdate?: (applyUpdate: () => void) => void;
+}
+
+/** How often an open tab asks the server whether a new version was deployed. */
+export const UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
+
+/**
+ * Tell the waiting worker to take over, then reload once it controls the page
+ * so the user runs the new version (#1615).
+ */
+export function applyUpdate(registration: ServiceWorkerRegistration): void {
+  const waiting = registration.waiting;
+  if (!waiting) return;
+  let reloaded = false;
+  navigator.serviceWorker?.addEventListener?.("controllerchange", () => {
+    if (reloaded) return;
+    reloaded = true;
+    window.location.reload();
+  });
+  waiting.postMessage({ type: "srs-skip-waiting" });
+}
+
+/**
+ * Detect a new service worker waiting to activate (#1615). Only an update of
+ * an already-controlled page counts: the first install has nothing to update.
+ * Returns a function that stops the periodic update checks.
+ */
+export function watchForUpdates(
+  registration: ServiceWorkerRegistration,
+  onUpdate: (applyUpdate: () => void) => void,
+  checkIntervalMs = UPDATE_CHECK_INTERVAL_MS,
+): () => void {
+  let notified = false;
+  const notify = () => {
+    if (notified || !registration.waiting || !navigator.serviceWorker?.controller) return;
+    notified = true;
+    onUpdate(() => applyUpdate(registration));
+  };
+
+  // A worker may already be waiting (e.g. the update finished on a previous visit).
+  notify();
+  registration.addEventListener?.("updatefound", () => {
+    const installing = registration.installing;
+    installing?.addEventListener("statechange", () => {
+      if (installing.state === "installed") notify();
+    });
+  });
+
+  const timer = setInterval(() => {
+    void registration.update?.()?.catch(() => undefined);
+  }, checkIntervalMs);
+  return () => clearInterval(timer);
+}
+
 /**
  * Register `/service-worker.js`. Resolves to the `ServiceWorkerRegistration`
  * on success or `null` if the environment doesn't support service workers.
  */
 export async function registerServiceWorker(
   url = "/service-worker.js",
+  options: RegisterServiceWorkerOptions = {},
 ): Promise<ServiceWorkerRegistration | null> {
   if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) {
     return null;
   }
   try {
-    return await navigator.serviceWorker.register(url);
+    const registration = await navigator.serviceWorker.register(url);
+    if (options.onUpdate && registration) {
+      watchForUpdates(registration, options.onUpdate);
+    }
+    return registration;
   } catch (err) {
     // Registration failures are recorded but never thrown — the rest of
     // the UI must work even when the SW didn't register.

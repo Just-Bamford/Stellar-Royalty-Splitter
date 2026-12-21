@@ -11,6 +11,7 @@ import { WalletProvider } from "./context/WalletContext";
 import { TransactionProvider } from "./context/TransactionContext";
 // CI workflow verification: all checks passing
 import { registerServiceWorker } from "./lib/registerServiceWorker";
+import { UpdatePrompt, notifyUpdateAvailable } from "./components/UpdatePrompt";
 import { NotificationProvider } from "./context/NotificationContext";
 import { queryClient } from "./lib/queryClient";
 import "./i18n";
@@ -24,7 +25,10 @@ import "./index.css";
 // `registerServiceWorker` already tolerates missing SW APIs (jsdom, old
 // browsers) by returning null — so this is safe to call unconditionally.
 if (typeof window !== "undefined") {
-  void registerServiceWorker().then((reg) => {
+  // #1615: when a new version has been downloaded, ask the user to refresh.
+  void registerServiceWorker("/service-worker.js", {
+    onUpdate: notifyUpdateAvailable,
+  }).then((reg) => {
     if (!reg) return;
     // Once the SW is ready, ask it for the current queue count so the
     // OfflineIndicator can show any persisted pending writes immediately
@@ -50,6 +54,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
                 <TransactionProvider>
                   <NotificationProvider>
                     <App />
+                    <UpdatePrompt />
                   </NotificationProvider>
                 </TransactionProvider>
               </SettingsProvider>

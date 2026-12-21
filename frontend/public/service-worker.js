@@ -3,9 +3,11 @@
  * Stellar Royalty Splitter service worker (#522 / #830).
  *
  * Caching strategy:
- * - **App shell (HTML + JS + CSS)**: cache-first with network update. The
- *   shell rarely changes between deploys, and serving it from cache lets
- *   the UI boot offline.
+ * - **App shell / page navigations (HTML)**: network-first with cache
+ *   fallback (#1615). Online users always get the latest deploy's HTML (and
+ *   with it the new hashed JS/CSS); offline users get the cached shell so
+ *   the UI still boots. The manifest and icons are pre-cached so the app
+ *   stays installable offline.
  * - **API GET requests (/api/*)**: network-first with cache fallback.
  *   Results are stored in a dedicated API cache so the UI can display
  *   the last known contract state, history, and analytics when offline.
@@ -24,14 +26,26 @@
  *
  * The cache version is bumped per shipped change so old caches are
  * dropped on `activate`.
+ *
+ * Updates (#1615): a new worker installs in the background but waits until
+ * the page asks it to take over (`srs-skip-waiting`), so the user is told a
+ * new version is available and chooses when to refresh. The very first
+ * install has nothing to replace and activates immediately.
  */
 
-const CACHE_VERSION = "srs-v2";
+const CACHE_VERSION = "srs-v3";
 const APP_SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const RUNTIME_CACHE = `${CACHE_VERSION}-runtime`;
 const API_CACHE = `${CACHE_VERSION}-api`;
 
-const APP_SHELL = ["/", "/index.html"];
+const APP_SHELL = [
+  "/",
+  "/index.html",
+  "/manifest.json",
+  "/icons/icon-192.png",
+  "/icons/icon-512.png",
+  "/icons/icon-maskable-512.png",
+];
 
 // API path prefixes whose GET responses should be cached for offline use.
 const CACHEABLE_API_PREFIXES = [
@@ -62,7 +76,9 @@ self.addEventListener("install", (event) => {
     caches
       .open(APP_SHELL_CACHE)
       .then((cache) => cache.addAll(APP_SHELL))
-      .then(() => self.skipWaiting()),
+      // First install: nothing to replace, so take over right away. Later
+      // installs wait for the page's `srs-skip-waiting` message (#1615).
+      .then(() => (self.registration.active ? undefined : self.skipWaiting())),
   );
 });
 
@@ -297,18 +313,35 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // ── App shell: cache-first ────────────────────────────────────────────────
-  if (APP_SHELL.includes(url.pathname) || url.pathname === "/index.html") {
+  // ── Page navigations / HTML shell: network-first, cached shell offline ────
+  if (req.mode === "navigate" || url.pathname === "/" || url.pathname === "/index.html") {
     event.respondWith(
-      caches.match(req).then((hit) =>
-        hit ||
-        fetch(req).then((res) => {
-          const copy = res.clone();
-          caches.open(APP_SHELL_CACHE).then((c) => c.put(req, copy));
+      fetch(req)
+        .then((res) => {
+          if (res.ok) {
+            const copy = res.clone();
+            caches.open(APP_SHELL_CACHE).then((c) => c.put("/index.html", copy));
+          }
           return res;
+        })
+        .catch(async () => {
+          // Client-side routes (e.g. /history) all boot from the same shell.
+          const cached = (await caches.match(req)) || (await caches.match("/index.html"));
+          return (
+            cached ||
+            new Response("You are offline and this page has not been cached yet.", {
+              status: 503,
+              headers: { "Content-Type": "text/plain" },
+            })
+          );
         }),
-      ),
     );
+    return;
+  }
+
+  // ── Pre-cached manifest and icons: cache-first ────────────────────────────
+  if (APP_SHELL.includes(url.pathname)) {
+    event.respondWith(caches.match(req).then((hit) => hit || fetch(req)));
     return;
   }
 
@@ -341,5 +374,10 @@ self.addEventListener("message", async (event) => {
 
   if (event.data.type === "srs-get-queue-size") {
     event.waitUntil(broadcastQueueCount());
+  }
+
+  // #1615: the page confirmed the user wants the new version.
+  if (event.data.type === "srs-skip-waiting") {
+    self.skipWaiting();
   }
 });
