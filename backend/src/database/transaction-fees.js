@@ -36,6 +36,20 @@ export function recordTransactionFee(transactionId, contractId, feeStroops) {
 }
 
 /**
+ * Remove the fee record for a transaction (#1573). Called when a
+ * transaction's final on-chain status turns out to be anything other than
+ * "confirmed", so a payment that failed (or only partially executed) never
+ * keeps a fee record associated with it. A no-op if no fee was recorded.
+ *
+ * @param {number} transactionId
+ */
+export function deleteTransactionFee(transactionId) {
+  const stmt = db.prepare(`DELETE FROM transaction_fees WHERE transactionId = ?`);
+  stmt.run(transactionId);
+  countWrite();
+}
+
+/**
  * Return the fee record for a transaction, or null if not recorded.
  *
  * @param {number} transactionId

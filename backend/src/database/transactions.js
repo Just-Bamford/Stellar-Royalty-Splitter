@@ -7,6 +7,7 @@ import { db, countWrite } from "./core.js";
 import { recordCollaboratorPayout } from "../metrics.js";
 import { recordAuditEvent } from "../services/audit-trail.js";
 import { decryptField } from "../crypto/encryption.js";
+import { deleteTransactionFee } from "./transaction-fees.js";
 
 const PAYOUT_AMOUNT_FIELD = "distribution_payouts.amountReceived";
 
@@ -55,14 +56,32 @@ export function updateTransactionHash(transactionId, txHash) {
   recordAuditEvent({ eventType: "transaction_hash_linked", payload: { transactionId, txHash } });
 }
 
+/**
+ * Update a transaction's final on-chain status (#1573).
+ *
+ * Also rolls back any previously-recorded fee (see `recordTransactionFee`,
+ * called eagerly at XDR-build time with only the *estimated* fee, before
+ * the wallet has even signed anything) in the same transaction as the
+ * status write whenever the final status is anything other than
+ * "confirmed" — so a transaction that fails, or never gets submitted, can
+ * never keep a fee record attributed to it.
+ */
 export function updateTransactionStatus(txHash, status, blockTime = null, errorMessage = null) {
   const stmt = db.prepare(`
-    UPDATE transactions 
-    SET status = ?, blockTime = ?, errorMessage = ? 
+    UPDATE transactions
+    SET status = ?, blockTime = ?, errorMessage = ?
     WHERE txHash = ?
   `);
 
-  stmt.run(status, blockTime, errorMessage, txHash);
+  db.transaction(() => {
+    stmt.run(status, blockTime, errorMessage, txHash);
+
+    if (status !== "confirmed") {
+      const row = db.prepare(`SELECT id FROM transactions WHERE txHash = ?`).get(txHash);
+      if (row) deleteTransactionFee(row.id);
+    }
+  })();
+
   countWrite();
   recordAuditEvent({
     eventType: "transaction_status_changed",
