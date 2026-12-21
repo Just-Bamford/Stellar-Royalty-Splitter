@@ -3,6 +3,7 @@ import { SecondarySale } from "../api";
 import "./ResaleHistory.css";
 import { formatNumber } from "../utils/format";
 import { useSecondarySales, useSecondaryDistributions } from "../hooks/queries/useSecondarySales";
+import { Skeleton, TableSkeleton } from "./Skeleton";
 
 interface Props {
   contractId: string;
@@ -42,9 +43,24 @@ export default function ResaleHistory({ contractId }: Props) {
   }, [contractId]);
 
   if (loading) {
+    // #1670: reserve the loaded card's exact boxes — h3, tab bar and
+    // the 6-column table (th/td padding 0.75rem + 0.9rem*1.6 line
+    // + border = 48px rows) — instead of a one-line paragraph that
+    // collapsed the card and shifted everything below it on load.
     return (
-      <div className="card">
-        <p>Loading resale history...</p>
+      <div className="card resale-history" aria-busy="true">
+        <h3>Resale &amp; Royalty History</h3>
+        <div className="tabs" aria-hidden="true">
+          <Skeleton width="180px" height="51px" />
+          <Skeleton width="180px" height="51px" />
+        </div>
+        <TableSkeleton
+          rows={5}
+          columns={6}
+          headerHeight={48}
+          rowHeight={48}
+          label="Loading resale history…"
+        />
       </div>
     );
   }

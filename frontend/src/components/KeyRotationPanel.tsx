@@ -108,10 +108,14 @@ export const KeyRotationPanel: React.FC<KeyRotationPanelProps> = ({ adminToken }
       {/* Status grid */}
       <div className="key-status-row">
         {statusLoading ? (
-          [1, 2, 3].map((i) => (
+          // #1670: four status items load (Status / Public Key /
+          // Last Rotated / Source), so reserve four boxes, with bars
+          // at the label line (0.7rem*1.6, 0.25rem margin) and value
+          // line (0.82rem*1.6) heights.
+          [1, 2, 3, 4].map((i) => (
             <div key={i} className="key-status-item">
-              <Skeleton width="60%" height="0.75rem" className="mb-2" />
-              <Skeleton width="80%" height="0.875rem" />
+              <Skeleton width="60%" height="1.12rem" className="mb-1" />
+              <Skeleton width="80%" height="1.31rem" />
             </div>
           ))
         ) : statusError ? (

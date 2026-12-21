@@ -23,7 +23,7 @@ import {
   type EarningsTimeRange,
 } from "../lib/earnings-history";
 import { mergeSnapshots, readCachedSnapshots } from "../lib/earnings-snapshots-db";
-import { DashboardSkeleton } from "./Skeleton";
+import { EarningsHistorySkeleton } from "./Skeleton";
 import "./EarningsHistoryChart.css";
 
 const RANGE_OPTIONS: Array<{ id: EarningsTimeRange; label: string }> = [
@@ -170,7 +170,7 @@ export const EarningsHistoryChart: React.FC<EarningsHistoryChartProps> = ({ wall
         </div>
       )}
 
-      {loading && <DashboardSkeleton />}
+      {loading && <EarningsHistorySkeleton />}
 
       {error && !loading && (
         <div className="earnings-error" role="alert">{error}</div>
