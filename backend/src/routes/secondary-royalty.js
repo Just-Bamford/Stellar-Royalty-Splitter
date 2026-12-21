@@ -255,7 +255,16 @@ secondaryRoyaltyRouter.post(
       const { contractId, walletAddress, tokenId } = req.body;
 
       // Get pending (undistributed) secondary sales
-      const pendingSales = getSecondarySales(contractId, 1000, 0, null, true);
+      const pendingSales = getSecondarySales(
+        contractId,
+        1000,
+        0,
+        null,
+        true,
+        null,
+        null,
+        tokenId
+      );
 
       if (pendingSales.length === 0) {
         return sendError(res, 400, "bad_request", "No pending secondary royalties to distribute.");
@@ -267,6 +276,8 @@ secondaryRoyaltyRouter.post(
       }, 0n);
 
       const transactionId = recordTransaction(contractId, "secondary_distribute", walletAddress, {
+        requestedAmount: totalRoyalties.toString(),
+        tokenId,
         totalRoyalties: totalRoyalties.toString(),
         numberOfSales: pendingSales.length,
       });

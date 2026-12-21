@@ -69,7 +69,8 @@ export function getSecondarySales(
   nftId = null,
   undistributedOnly = false,
   startDate = null,
-  endDate = null
+  endDate = null,
+  saleToken = null
 ) {
   let query = `
     SELECT 
@@ -96,6 +97,11 @@ export function getSecondarySales(
 
   if (undistributedOnly) {
     query += ` AND distributed = 0`;
+  }
+
+  if (saleToken) {
+    query += ` AND saleToken = ?`;
+    params.push(saleToken);
   }
 
   if (startDate) {
