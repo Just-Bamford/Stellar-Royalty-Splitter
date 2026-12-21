@@ -854,3 +854,14 @@ Hot-reload the server signing key without redeploying the backend (#293). The in
 | `RATE_LIMIT_ADMIN_MAX` | `5` | Per-IP rate limit for admin routes (per minute) |
 
 Key rotation events are written to structured logs (`signing_key_rotated`) with previous and new **public** keys only — secret material is never logged.
+
+## Admin — bulk operations and failed transaction recovery
+
+All routes below require the admin bearer token (`Authorization: Bearer $ADMIN_ROTATE_TOKEN`).
+
+- `GET /admin/bulk-operations/:id` returns status, `processed`, `total`, `percent` and `etaMs` for a bulk run. The CSV import endpoint (`POST /api/v1/csv-import/import`) returns the `operationId`.
+- `DELETE /admin/bulk-operations/:id` cancels a running bulk run before its next batch of at most 999 items. It returns `202` when cancellation starts and `409` when the run has already finished. Runs stop automatically after 60 seconds.
+- `GET /admin/failed-transactions?status=failed|retried|succeeded&limit=N` lists stored transaction failures.
+- `POST /admin/failed-transactions/:id/retry` rebuilds a stored failure. It returns `200` with `success` true or false, and `409` if the record is not in `failed` status.
+
+Transient failures (network errors, timeouts, HTTP 408/429/5xx) are retried automatically with 1s, 2s and 4s delays. Set `TX_MAX_RETRIES` (default 3) and `TX_RETRY_BASE_DELAY_MS` (default 1000) to change this.

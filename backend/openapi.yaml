@@ -130,6 +130,10 @@ tags:
     description: "Admin Api Keys endpoints"
   - name: "Audit Trail"
     description: "Audit Trail endpoints"
+  - name: "Bulk Operations"
+    description: "Bulk Operations endpoints"
+  - name: "Failed Transactions"
+    description: "Failed Transactions endpoints"
   - name: "Permissions"
     description: "Permissions endpoints"
   - name: "Docs"
@@ -7550,6 +7554,201 @@ paths:
         - lang: "curl"
           label: "curl"
           source: "curl -X POST \"http://localhost:3001/admin/audit-trail/verify\" \\\n  -H \"Authorization: Bearer $ADMIN_TOKEN\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{}'"
+  "/admin/bulk-operations/{id}":
+    servers:
+      - url: "/"
+        description: "Unversioned route"
+    delete:
+      tags:
+        - "Bulk Operations"
+      summary: "DELETE /admin/bulk-operations/{id}"
+      description: "Discovered from `src/routes/bulk-operations.js`. Request and response bodies are not hand-documented yet; see the route source for field-level details."
+      x-generated: true
+      responses:
+        "200":
+          description: "Success"
+          content:
+            application/json:
+              schema:
+                type: "object"
+                additionalProperties: true
+              example: {}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+      operationId: "deleteAdminBulkOperationsId"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            example: "1"
+      security:
+        - ApiKeyAuth: []
+        - BearerAuth: []
+      x-rate-limit:
+        - "general: 100 req/60s per IP without a key, 1000 req/60s per x-api-key"
+        - "admin: 5 req/60s per client IP"
+      x-codeSamples:
+        - lang: "curl"
+          label: "curl"
+          source: "curl -X DELETE \"http://localhost:3001/admin/bulk-operations/1\" \\\n  -H \"Authorization: Bearer $ADMIN_TOKEN\""
+    get:
+      tags:
+        - "Bulk Operations"
+      summary: "GET /admin/bulk-operations/{id}"
+      description: "Discovered from `src/routes/bulk-operations.js`. Request and response bodies are not hand-documented yet; see the route source for field-level details."
+      x-generated: true
+      responses:
+        "200":
+          description: "Success"
+          content:
+            application/json:
+              schema:
+                type: "object"
+                additionalProperties: true
+              example: {}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+      operationId: "getAdminBulkOperationsId"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            example: "1"
+      security:
+        - ApiKeyAuth: []
+        - BearerAuth: []
+      x-rate-limit:
+        - "general: 100 req/60s per IP without a key, 1000 req/60s per x-api-key"
+        - "admin: 5 req/60s per client IP"
+      x-codeSamples:
+        - lang: "curl"
+          label: "curl"
+          source: "curl -X GET \"http://localhost:3001/admin/bulk-operations/1\" \\\n  -H \"Authorization: Bearer $ADMIN_TOKEN\""
+  "/admin/failed-transactions":
+    servers:
+      - url: "/"
+        description: "Unversioned route"
+    get:
+      tags:
+        - "Failed Transactions"
+      summary: "GET /admin/failed-transactions"
+      description: "Discovered from `src/routes/failed-transactions.js`. Request and response bodies are not hand-documented yet; see the route source for field-level details."
+      x-generated: true
+      responses:
+        "200":
+          description: "Success"
+          content:
+            application/json:
+              schema:
+                type: "object"
+                additionalProperties: true
+              example: {}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+      operationId: "getAdminFailedTransactions"
+      security:
+        - ApiKeyAuth: []
+        - BearerAuth: []
+      x-rate-limit:
+        - "general: 100 req/60s per IP without a key, 1000 req/60s per x-api-key"
+        - "admin: 5 req/60s per client IP"
+      x-codeSamples:
+        - lang: "curl"
+          label: "curl"
+          source: "curl -X GET \"http://localhost:3001/admin/failed-transactions\" \\\n  -H \"Authorization: Bearer $ADMIN_TOKEN\""
+  "/admin/failed-transactions/{id}/retry":
+    servers:
+      - url: "/"
+        description: "Unversioned route"
+    post:
+      tags:
+        - "Failed Transactions"
+      summary: "POST /admin/failed-transactions/{id}/retry"
+      description: "Discovered from `src/routes/failed-transactions.js`. Request and response bodies are not hand-documented yet; see the route source for field-level details."
+      x-generated: true
+      responses:
+        "201":
+          description: "Created / accepted"
+          content:
+            application/json:
+              schema:
+                type: "object"
+                additionalProperties: true
+              example: {}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: "object"
+              additionalProperties: true
+            example: {}
+      operationId: "postAdminFailedTransactionsIdRetry"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            example: "1"
+      security:
+        - ApiKeyAuth: []
+        - BearerAuth: []
+      x-rate-limit:
+        - "general: 100 req/60s per IP without a key, 1000 req/60s per x-api-key"
+        - "admin: 5 req/60s per client IP"
+      x-codeSamples:
+        - lang: "curl"
+          label: "curl"
+          source: "curl -X POST \"http://localhost:3001/admin/failed-transactions/1/retry\" \\\n  -H \"Authorization: Bearer $ADMIN_TOKEN\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{}'"
   "/admin/permissions/audit":
     servers:
       - url: "/"
@@ -21408,12 +21607,24 @@ x-error-codes:
     stable: false
     retryable: false
     meaning: "Provide at least one channel (email, sms, inApp, push) to update"
+  - code: "not_cancellable"
+    statuses:
+      - 409
+    stable: false
+    retryable: false
+    meaning: "not cancellable"
   - code: "not_connected"
     statuses:
       - 404
     stable: false
     retryable: false
     meaning: "HubSpot connection not configured"
+  - code: "not_retryable"
+    statuses:
+      - 409
+    stable: false
+    retryable: false
+    meaning: "not retryable"
   - code: "not_rollbackable"
     statuses:
       - 400
@@ -21942,7 +22153,7 @@ x-error-codes:
 x-not-mounted:
   - "GET /api/v1/analytics/{contractId}"
 x-route-coverage:
-  mountedOperations: 449
+  mountedOperations: 453
   handWritten: 104
-  generated: 343
+  generated: 347
   aliases: 2
