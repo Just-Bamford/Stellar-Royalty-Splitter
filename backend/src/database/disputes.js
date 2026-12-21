@@ -21,6 +21,7 @@
 import { db, countWrite } from "./core.js";
 import { randomUUID } from "crypto";
 import logger from "../logger.js";
+import { addAuditLog } from "./audit.js";
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -172,39 +173,87 @@ export function countAllDisputes({ status } = {}) {
 }
 
 /**
- * Admin: update the status and optional admin note of a dispute.
+ * Admin: update the status and optional admin note of a dispute (#1569).
+ *
+ * All fields — status, adminNote, resolvedAt, resolverId, updatedAt — are
+ * written in a single transaction, so a crash or error mid-update can never
+ * leave a dispute with `status = "resolved"` but a null `resolvedAt`, or
+ * vice versa. `resolvedAt`/`resolverId` are set only when the new status is
+ * "resolved", and cleared on any other transition (e.g. a later reopen),
+ * so they never describe a resolution that no longer holds.
+ *
+ * Also appends a `DisputeResolved` audit log entry when transitioning into
+ * "resolved" — but only when the dispute has a `contractId`, since
+ * `audit_log.contractId` is `NOT NULL` and a dispute may be filed without
+ * one (e.g. a general account issue, not tied to a specific contract).
+ *
+ * There is no collaborator "payment status" field anywhere in this
+ * codebase to update alongside dispute resolution (confirmed: no
+ * `paymentStatus` column, and no `distributeToCollaborators()` function
+ * exists) — see this issue's PR body for why that acceptance criterion is
+ * not addressed here rather than inventing an unrelated subsystem.
  *
  * @param {number}  disputeId  Internal row ID
  * @param {string}  status     One of: open | under_review | resolved | closed
  * @param {string|null} [adminNote]  Optional note to attach to the ticket
+ * @param {string}  [resolverId]  Identity of the resolver; defaults to "admin"
+ *   since this route's auth model is a single shared bearer token with no
+ *   per-admin identity (matches the existing `implementedBy || 'admin'`
+ *   convention in `updateMediationRecommendationStatus`).
  * @returns {object|null}  Updated dispute row with comments, or null if not found
  */
-export function updateDisputeStatus(disputeId, status, adminNote = undefined) {
+export function updateDisputeStatus(disputeId, status, adminNote = undefined, resolverId = "admin") {
   const now = new Date().toISOString();
-
   const hasNote = adminNote !== undefined;
-  const stmt = hasNote
-    ? db.prepare(
-        `UPDATE disputes
-         SET status = ?, adminNote = ?, updatedAt = ?
-         WHERE id = ?`
-      )
-    : db.prepare(
-        `UPDATE disputes
-         SET status = ?, updatedAt = ?
-         WHERE id = ?`
-      );
+  const resolving = status === "resolved";
 
-  const changes = hasNote
-    ? stmt.run(status, adminNote, now, disputeId).changes
-    : stmt.run(status, now, disputeId).changes;
+  const result = db.transaction(() => {
+    const stmt = hasNote
+      ? db.prepare(
+          `UPDATE disputes
+           SET status = ?, adminNote = ?, resolvedAt = ?, resolverId = ?, updatedAt = ?
+           WHERE id = ?`
+        )
+      : db.prepare(
+          `UPDATE disputes
+           SET status = ?, resolvedAt = ?, resolverId = ?, updatedAt = ?
+           WHERE id = ?`
+        );
 
-  if (changes === 0) return null;
+    const resolvedAt = resolving ? now : null;
+    const resolver = resolving ? resolverId : null;
+
+    const changes = hasNote
+      ? stmt.run(status, adminNote, resolvedAt, resolver, now, disputeId).changes
+      : stmt.run(status, resolvedAt, resolver, now, disputeId).changes;
+
+    if (changes === 0) return null;
+
+    const updated = db.prepare(`SELECT * FROM disputes WHERE id = ?`).get(disputeId);
+
+    if (resolving && updated) {
+      if (updated.contractId) {
+        addAuditLog(updated.contractId, "DisputeResolved", resolver, {
+          ticketId: updated.ticketId,
+          disputeId,
+          adminNote: adminNote ?? null,
+        });
+      } else {
+        logger.info("Dispute resolved without a contractId; skipping contract-scoped audit log", {
+          ticketId: updated.ticketId,
+          disputeId,
+        });
+      }
+    }
+
+    return updated;
+  })();
+
+  if (!result) return null;
 
   countWrite();
 
-  const updated = db.prepare(`SELECT * FROM disputes WHERE id = ?`).get(disputeId);
-  return withComments(updated ?? null);
+  return withComments(result);
 }
 
 /**
