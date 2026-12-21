@@ -58,6 +58,7 @@ import { ActivityFeed } from "./components/ActivityFeed";
 import { CommunityForum } from "./components/CommunityForum";
 import { useNotifications } from "./context/NotificationContext";
 import { ToastContainer } from "react-toastify";
+import { saveScrollPosition, useScrollRestoration } from "./hooks/useScrollRestoration";
 
 import "./App.css";
 
@@ -89,6 +90,19 @@ export default function App() {
   const [sessionToast, setSessionToast] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const { addNotification } = useNotifications();
+
+  useScrollRestoration(currentPage);
+
+  useEffect(() => {
+    const handlePopState = (event: PopStateEvent) => {
+      if (typeof event.state?.page === "string") setCurrentPage(event.state.page);
+    };
+    window.addEventListener("popstate", handlePopState);
+    if (!window.history.state?.page) {
+      window.history.replaceState({ page: currentPage }, "", window.location.href);
+    }
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, [currentPage]);
 
   const { connected: wsConnected } = useWebSocket({
     walletAddress,
@@ -143,8 +157,11 @@ export default function App() {
   }
 
   function handlePageChange(page: string) {
+    if (page === currentPage) return;
+    saveScrollPosition(currentPage);
     localStorage.setItem("srs_currentPage", page);
     setCurrentPage(page);
+    window.history.pushState({ page }, "", window.location.href);
     // #524 — page_view is the canonical navigation analytics event. Page
     // name is enumerated (no PII) and the analytics tracker scrubs any
     // address-like value defensively even if a future page name leaks one.

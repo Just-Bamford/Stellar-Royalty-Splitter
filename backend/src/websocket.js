@@ -143,7 +143,10 @@ export function initializeWebSocket(server) {
     });
   }, 30000);
 
-  wss.on("close", () => clearInterval(interval));
+  wss.on("close", () => {
+    clearInterval(interval);
+    clients.clear();
+  });
 
   logger.info("WebSocket server initialized on /ws");
   return wss;
