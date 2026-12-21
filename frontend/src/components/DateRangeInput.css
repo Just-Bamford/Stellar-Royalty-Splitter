@@ -1,0 +1,32 @@
+/* Date range input (#1622). `display: contents` keeps the two labels and the
+   Clear button in the parent's existing filter row layout. */
+.date-range {
+  display: contents;
+}
+
+.date-range-clear {
+  align-self: flex-end;
+  padding: 0.4rem 0.75rem;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.date-range-clear:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.date-range input[aria-invalid="true"] {
+  border-color: var(--error, #dc2626);
+}
+
+.date-range-error {
+  flex-basis: 100%;
+  margin: 0.25rem 0 0;
+  color: var(--error, #dc2626);
+  font-size: 0.875rem;
+}

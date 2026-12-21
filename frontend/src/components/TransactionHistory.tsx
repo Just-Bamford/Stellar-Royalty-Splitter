@@ -7,6 +7,8 @@ import { TransactionDetailView } from "./TransactionDetailView";
 import { getStellarExpertTxUrl, formatTxHash } from "../lib/explorer";
 import { useNetwork } from "../context/NetworkContext";
 import { ListSkeleton } from "./Skeleton";
+import { DateRangeInput } from "./DateRangeInput";
+import { isWithinDateRange } from "../lib/date-input";
 import { useTransactionHistory } from "../hooks/queries/useTransactionHistory";
 
 interface TransactionHistoryProps {
@@ -65,6 +67,9 @@ export const TransactionHistory: React.FC<TransactionHistoryProps> = ({
   // Search / filter state
   const [filters, setFilters] = useState<HistoryFilters>(DEFAULT_FILTERS);
   const [pendingFilters, setPendingFilters] = useState<HistoryFilters>(DEFAULT_FILTERS);
+  // #1622: Apply / Export stay disabled while a date range is invalid.
+  const [filterDatesValid, setFilterDatesValid] = useState(true);
+  const [exportDatesValid, setExportDatesValid] = useState(true);
   const [showFilterPanel, setShowFilterPanel] = useState(false);
 
   // Client-side search/token/category/sort (#754): applied in memory over the
@@ -225,8 +230,8 @@ export const TransactionHistory: React.FC<TransactionHistoryProps> = ({
   ): TransactionRecord[] {
     return txs.filter((tx) => {
       const ts = new Date(tx.timestamp).getTime();
-      if (f.startDate && ts < new Date(f.startDate).getTime()) return false;
-      if (f.endDate && ts > new Date(f.endDate + "T23:59:59").getTime()) return false;
+      // #1622: both bounds in local time (start of the start day, end of the end day).
+      if (!isWithinDateRange(ts, { startDate: f.startDate ?? "", endDate: f.endDate ?? "" })) return false;
       return true;
     });
   }
@@ -395,29 +400,13 @@ export const TransactionHistory: React.FC<TransactionHistoryProps> = ({
               </select>
             </label>
 
-            <label className="filter-label">
-              From
-              <input
-                type="date"
-                className="filter-date-input"
-                value={pendingFilters.startDate}
-                onChange={(e) =>
-                  setPendingFilters((f) => ({ ...f, startDate: e.target.value }))
-                }
-              />
-            </label>
-
-            <label className="filter-label">
-              To
-              <input
-                type="date"
-                className="filter-date-input"
-                value={pendingFilters.endDate}
-                onChange={(e) =>
-                  setPendingFilters((f) => ({ ...f, endDate: e.target.value }))
-                }
-              />
-            </label>
+            <DateRangeInput
+              labelClassName="filter-label"
+              inputClassName="filter-date-input"
+              value={{ startDate: pendingFilters.startDate, endDate: pendingFilters.endDate }}
+              onChange={(range) => setPendingFilters((f) => ({ ...f, ...range }))}
+              onValidityChange={setFilterDatesValid}
+            />
 
             <label className="filter-label">
               Category
@@ -486,7 +475,7 @@ export const TransactionHistory: React.FC<TransactionHistoryProps> = ({
           </div>
 
           <div className="filter-actions">
-            <button className="filter-apply-btn" onClick={applyFilters} disabled={loading}>
+            <button className="filter-apply-btn" onClick={applyFilters} disabled={loading || !filterDatesValid}>
               Apply filters
             </button>
             {hasActiveFilters && (
@@ -501,32 +490,19 @@ export const TransactionHistory: React.FC<TransactionHistoryProps> = ({
       {showExportPanel && (
         <div className="export-panel">
           <div className="export-filters">
-            <label className="export-label">
-              From
-              <input
-                type="date"
-                className="export-date-input"
-                value={exportFilter.startDate ?? ""}
-                onChange={(e) =>
-                  setExportFilter((f) => ({ ...f, startDate: e.target.value || null }))
-                }
-              />
-            </label>
-            <label className="export-label">
-              To
-              <input
-                type="date"
-                className="export-date-input"
-                value={exportFilter.endDate ?? ""}
-                onChange={(e) =>
-                  setExportFilter((f) => ({ ...f, endDate: e.target.value || null }))
-                }
-              />
-            </label>
+            <DateRangeInput
+              labelClassName="export-label"
+              inputClassName="export-date-input"
+              value={{ startDate: exportFilter.startDate ?? "", endDate: exportFilter.endDate ?? "" }}
+              onChange={(range) =>
+                setExportFilter({ startDate: range.startDate || null, endDate: range.endDate || null })
+              }
+              onValidityChange={setExportDatesValid}
+            />
             <button
               className="export-btn"
               onClick={handleExport}
-              disabled={exporting}
+              disabled={exporting || !exportDatesValid}
             >
               {exporting ? "Exporting…" : "Download CSV"}
             </button>
