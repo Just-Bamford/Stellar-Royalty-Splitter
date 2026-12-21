@@ -4,6 +4,7 @@ import HelpModal from "./components/HelpModal";
 import { OfflineIndicator } from "./components/OfflineIndicator";
 import { NetworkMismatchBanner } from "./components/NetworkMismatchBanner";
 import { FeatureErrorBoundary } from "./components/FeatureErrorBoundary";
+import { DevErrorTrigger } from "./components/DevErrorTrigger";
 import { useTheme } from "./context/ThemeContext";
 import {
   useKeyboardShortcuts,
@@ -346,6 +347,7 @@ export default function App() {
       featureName: string,
     ) => (
       <FeatureErrorBoundary featureName={featureName}>
+        <DevErrorTrigger scope="feature" />
         {component}
       </FeatureErrorBoundary>
     );

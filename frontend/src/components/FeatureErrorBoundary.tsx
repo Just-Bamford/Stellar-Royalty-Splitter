@@ -30,9 +30,17 @@ export const FeatureErrorBoundary: FC<FeatureErrorBoundaryProps> = ({
       level="feature"
       fallback={
         fallback || (
-          <div className="feature-error-fallback">
+          <div
+            className="feature-error-fallback"
+            role="alert"
+            aria-live="assertive"
+          >
             <div className="feature-error-content">
               <h2>Feature Unavailable</h2>
+              <p className="error-boundary-lead">
+                Something went wrong while showing {featureName}. The rest of
+                the app is still working.
+              </p>
               <p>
                 The {featureName} feature encountered an error. Please try again
                 or check back later.
@@ -43,6 +51,13 @@ export const FeatureErrorBoundary: FC<FeatureErrorBoundaryProps> = ({
                 aria-label="Try Again"
               >
                 Try Again
+              </button>
+              <button
+                onClick={() => window.location.reload()}
+                className="error-boundary-button error-boundary-button-secondary"
+                aria-label="Reload the page"
+              >
+                Reload Page
               </button>
             </div>
           </div>

@@ -82,6 +82,11 @@ export class ErrorBoundary extends Component<
                 ? "Feature temporarily unavailable"
                 : "Something went wrong"}
             </h1>
+            {level === "feature" && (
+              <p className="error-boundary-lead">
+                Something went wrong in this part of the app.
+              </p>
+            )}
             <p>
               {level === "feature"
                 ? "This feature encountered an error and is temporarily unavailable. Your other pages are working normally."
@@ -90,13 +95,22 @@ export class ErrorBoundary extends Component<
 
             <div className="error-boundary-actions">
               {level === "feature" ? (
-                <button
-                  onClick={this.handleRetry}
-                  className="error-boundary-button error-boundary-button-primary"
-                  aria-label="Try Again"
-                >
-                  Try Again
-                </button>
+                <>
+                  <button
+                    onClick={this.handleRetry}
+                    className="error-boundary-button error-boundary-button-primary"
+                    aria-label="Try Again"
+                  >
+                    Try Again
+                  </button>
+                  <button
+                    onClick={this.handleReload}
+                    className="error-boundary-button error-boundary-button-secondary"
+                    aria-label="Reload the page"
+                  >
+                    Reload Page
+                  </button>
+                </>
               ) : (
                 <>
                   <button
