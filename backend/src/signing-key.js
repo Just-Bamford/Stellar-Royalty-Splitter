@@ -10,6 +10,7 @@ import { timingSafeEqual } from "crypto";
 import StellarSdk from "@stellar/stellar-sdk";
 import logger from "./logger.js";
 import { loadSigningSecret, getSecretsProviderStatus } from "./secrets-manager.js";
+import { validateKey, KEY_TYPES } from "./crypto/key-validation.js";
 
 const { Keypair } = StellarSdk;
 
@@ -31,14 +32,13 @@ export function parseSigningSecret(secret) {
   if (!normalized) {
     throw new Error("Signing secret key is required");
   }
-  if (!normalized.startsWith("S")) {
-    throw new Error("Signing secret key must start with 'S'");
+
+  const result = validateKey(normalized, KEY_TYPES.SECRET);
+  if (!result.valid) {
+    throw new Error(result.reason);
   }
-  try {
-    return Keypair.fromSecret(normalized);
-  } catch {
-    throw new Error("Invalid Stellar signing secret key");
-  }
+
+  return Keypair.fromSecret(normalized);
 }
 
 function setActiveKeypair(keypair, source) {

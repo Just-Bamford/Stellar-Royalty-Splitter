@@ -126,6 +126,15 @@ describe("signing-key (#293)", () => {
 
   test("parseSigningSecret rejects invalid secrets", async () => {
     const { parseSigningSecret } = await import("../src/signing-key.js");
-    expect(() => parseSigningSecret("not-a-key")).toThrow(/Signing secret key must start/);
+    expect(() => parseSigningSecret("not-a-key")).toThrow(/Invalid signing key format/);
+  });
+
+  test("parseSigningSecret rejects a correctly-prefixed but checksum-invalid secret (#1583)", async () => {
+    const { parseSigningSecret } = await import("../src/signing-key.js");
+    // Starts with "S" and is 56 chars, but is not a real base32-encoded
+    // Ed25519 seed with a valid checksum.
+    expect(() =>
+      parseSigningSecret("S" + "A".repeat(55)),
+    ).toThrow(/Invalid signing key format/);
   });
 });

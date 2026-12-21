@@ -21,6 +21,7 @@
 import { Keypair } from "@stellar/stellar-sdk";
 import crypto from "crypto";
 import logger from "./logger.js";
+import { validateKey, KEY_TYPES } from "./crypto/key-validation.js";
 
 const SIGNING_ENABLED =
   process.env.SOROBAN_RPC_SIGNING_ENABLED === "true";
@@ -40,6 +41,12 @@ function getKeypair() {
       "SERVER_SECRET_KEY is required when SOROBAN_RPC_SIGNING_ENABLED=true",
     );
   }
+
+  const result = validateKey(secret, KEY_TYPES.SECRET);
+  if (!result.valid) {
+    throw new Error(`SERVER_SECRET_KEY is invalid: ${result.reason}`);
+  }
+
   _keypair = Keypair.fromSecret(secret);
   return _keypair;
 }
@@ -95,6 +102,12 @@ export function verifyResponseSignature(sigBase64, timestampStr, responseBody, p
 
     if (Math.abs(now - timestamp) > REPLAY_WINDOW_SECS) {
       logger.warn({ timestamp, now }, "RPC response signature rejected: timestamp outside replay window");
+      return false;
+    }
+
+    const keyCheck = validateKey(publicKey, KEY_TYPES.PUBLIC);
+    if (!keyCheck.valid) {
+      logger.warn({ reason: keyCheck.reason }, "RPC response signature rejected: invalid public key format");
       return false;
     }
 

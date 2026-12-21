@@ -49,6 +49,7 @@ import { createHash } from "crypto";
 import StellarSdk from "@stellar/stellar-sdk";
 import logger from "./logger.js";
 import { sendError } from "./error-response.js";
+import { validateKey, KEY_TYPES } from "./crypto/key-validation.js";
 
 const { Keypair } = StellarSdk;
 
@@ -145,7 +146,6 @@ export function buildSignedString(method, path, timestamp, nonce, rawBody) {
 
 const NONCE_RE = /^[a-zA-Z0-9_-]{16,128}$/;
 const HEX_SIG_RE = /^[0-9a-fA-F]{128}$/; // 64 bytes → 128 hex chars
-const STELLAR_PUBKEY_RE = /^G[A-Z2-7]{55}$/;
 
 /**
  * Extract and validate the four required signature headers.
@@ -181,12 +181,13 @@ function extractHeaders(req) {
     };
   }
 
-  if (!STELLAR_PUBKEY_RE.test(signedBy)) {
+  const signerKeyCheck = validateKey(signedBy, KEY_TYPES.PUBLIC);
+  if (!signerKeyCheck.valid) {
     return {
       error: {
         status: 400,
         code: "invalid_signer_format",
-        message: "X-Signed-By must be a valid Stellar public key (G...)",
+        message: `X-Signed-By must be a valid Stellar public key (G...): ${signerKeyCheck.reason}`,
       },
     };
   }
