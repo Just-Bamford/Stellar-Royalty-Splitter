@@ -464,6 +464,27 @@ export function getTransactionDetails(txHash) {
   };
 }
 
+/**
+ * Record that a retry/reconciliation attempt was just made against a
+ * transaction (#1571), bumping `retry_count` and `last_retry_time` so
+ * `getRetryEligibleTransactions`'s `retry_count < MAX_RETRY_COUNT` cutoff
+ * and its `last_retry_time ASC` ordering both reflect it on the next run.
+ *
+ * @param {number} transactionId
+ * @param {number} retryCount
+ * @param {string} lastRetryTime  ISO timestamp
+ */
+export function markTransactionRetryAttempt(transactionId, retryCount, lastRetryTime) {
+  const stmt = db.prepare(`
+    UPDATE transactions
+    SET retry_count = ?, last_retry_time = ?
+    WHERE id = ?
+  `);
+
+  stmt.run(retryCount, lastRetryTime, transactionId);
+  countWrite();
+}
+
 export function getRetryEligibleTransactions(limit = 10) {
   const stmt = db.prepare(`
     SELECT *
