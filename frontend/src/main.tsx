@@ -18,6 +18,7 @@ import "./i18n";
 import "./styles/design-tokens.css";
 import "./modern-styles.css";
 import "./index.css";
+import "./styles/print.css";
 
 // #830 — register the offline-mode service worker in all environments that
 // support it. Previously this was gated to PROD only; removing that gate

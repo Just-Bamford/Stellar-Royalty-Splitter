@@ -1,0 +1,144 @@
+/*
+ * Print styles (#1637).
+ *
+ * Applies only when the page is printed or saved as PDF. Hides navigation,
+ * sidebars, buttons and transient UI; lets content use the full page width;
+ * starts each page section on a new sheet without splitting it; and uses
+ * black text on white with no background images or shadows, so the output
+ * stays readable in greyscale.
+ */
+
+@media print {
+  @page {
+    margin: 1.5cm;
+  }
+
+  html,
+  body {
+    background: #fff !important;
+    color: #000 !important;
+    font-size: 11pt;
+    line-height: 1.4;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  /* Remove chrome that does not belong on paper. */
+  .navigation,
+  .app-sidebar,
+  .sidebar-toggle-btn,
+  .mobile-menu-btn,
+  .session-toast,
+  .Toastify,
+  .offline-indicator,
+  .notification-bell,
+  .notification-panel,
+  .modal-overlay,
+  button,
+  input[type="file"],
+  [role="dialog"],
+  [role="alert"] {
+    display: none !important;
+  }
+
+  /* Content takes the whole sheet: no sidebar column, no horizontal scroll. */
+  .app-wrapper,
+  .app-content,
+  .app-main {
+    display: block !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    position: static !important;
+    grid-template-columns: none !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+    max-width: 100% !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+    background-image: none !important;
+    animation: none !important;
+    transition: none !important;
+  }
+
+  /* Fixed widths and wide content would otherwise overflow the sheet. */
+  table {
+    width: 100% !important;
+    table-layout: fixed;
+    border-collapse: collapse;
+  }
+
+  td,
+  th,
+  p,
+  li,
+  code,
+  pre {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  pre {
+    white-space: pre-wrap;
+  }
+
+  img,
+  svg,
+  canvas,
+  video {
+    max-width: 100% !important;
+    height: auto;
+  }
+
+  /* Greyscale-safe colours: solid black borders and underlined links. */
+  a {
+    color: #000 !important;
+    text-decoration: underline;
+  }
+
+  table,
+  th,
+  td,
+  .card,
+  .sidebar-card {
+    border-color: #000 !important;
+    color: #000 !important;
+    background: #fff !important;
+  }
+
+  th {
+    font-weight: bold;
+  }
+
+  /* Each major section starts on a new sheet, and is never split across one. */
+  .app-main section + section {
+    break-before: page;
+    page-break-before: always;
+  }
+
+  section,
+  .card,
+  table,
+  figure,
+  tr,
+  pre,
+  blockquote {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+}
