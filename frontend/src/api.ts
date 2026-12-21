@@ -1,8 +1,10 @@
 // Thin client that talks to the Express backend
 
+import type { ZodType } from "zod";
 import { Keypair } from "@stellar/stellar-sdk";
 import { extractContractError } from "./lib/contract-errors";
 import { signRequest } from "./utils/sign-request";
+import { collaboratorsResponseSchema, healthResponseSchema } from "./lib/response-schemas";
 
 const BASE = "/api/v1";
 export const SESSION_EXPIRED_EVENT = "srs:session-expired";
@@ -44,7 +46,19 @@ function getErrorMessage(data: unknown, status: number, correlationId?: string |
   return msg;
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+// #1590: validate a response against an expected schema before handing it to
+// callers. A missing field or a type mismatch becomes a clear client error
+// instead of silently corrupting application state.
+function validateResponseSchema<T>(path: string, data: unknown, schema: ZodType<T>): T {
+  const result = schema.safeParse(data);
+  if (!result.success) {
+    console.error(`API response validation failed for ${path}:`, result.error.issues);
+    throw new Error(`Received an unexpected response shape from ${path}`);
+  }
+  return result.data;
+}
+
+async function request<T>(path: string, init?: RequestInit, schema?: ZodType<T>): Promise<T> {
   const res = await fetch(`${BASE}${path}`, init);
   const data = await readJson(res);
 
@@ -55,7 +69,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
   if (res.ok) {
     sessionExpiryNotified = false;
-    return data as T;
+    return schema ? validateResponseSchema(path, data, schema) : (data as T);
   }
 
   const correlationId = res.headers.get("x-correlation-id");
@@ -133,8 +147,8 @@ async function patch<T>(path: string, body: unknown): Promise<T> {
   });
 }
 
-async function get<T>(path: string): Promise<T> {
-  return request<T>(path);
+async function get<T>(path: string, schema?: ZodType<T>): Promise<T> {
+  return request<T>(path, undefined, schema);
 }
 
 async function put<T>(path: string, body: unknown): Promise<T> {
@@ -373,7 +387,10 @@ export const api = {
     }>(`/contract/pending-distributions/${contractId}`),
 
   getCollaborators: (contractId: string) =>
-    get<{ address: string; basisPoints: number }[]>(`/collaborators/${contractId}`),
+    get<{ address: string; basisPoints: number }[]>(
+      `/collaborators/${contractId}`,
+      collaboratorsResponseSchema
+    ),
 
   // Reusable royalty split templates (#652)
   listTemplates: (walletAddress: string) =>
@@ -574,7 +591,7 @@ export const api = {
     ),
 
   // Health & SLA APIs (#787)
-  getHealth: () => get<HealthResponse>("/health"),
+  getHealth: () => get<HealthResponse>("/health", healthResponseSchema),
 
   getHealthHistory: (hours = 24) =>
     get<{ ok: boolean; data: HealthHistoryEntry[]; count: number; periodHours: number }>(

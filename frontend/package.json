@@ -44,6 +44,7 @@
     "react-router-dom": "^6.30.0",
     "react-toastify": "^11.1.0",
     "recharts": "^2.15.4",
+    "zod": "^3.22.4",
     "zustand": "^5.0.15"
   },
   "devDependencies": {
