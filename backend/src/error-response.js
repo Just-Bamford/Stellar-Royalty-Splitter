@@ -49,11 +49,18 @@ export function notFoundHandler(req, res) {
  * full error server-side, and never leaks a stack trace or internal detail
  * to the client (#662). Mount this last, after notFoundHandler.
  */
-export function errorHandler(err, _req, res, _next) {
+export function errorHandler(err, req, res, _next) {
   if (err.type === "entity.too.large") {
     return sendError(res, 413, "payload_too_large", "Payload too large");
   }
-  logger.error(err);
+  logger.error(err.message ?? "Unhandled request error", {
+    event: "request_error",
+    stack: err.stack ?? null,
+    status: err.status ?? 500,
+    requestId: req?.requestId ?? null,
+    method: req?.method ?? null,
+    path: req?.originalUrl ?? null,
+  });
 
   // Structured errors thrown by stellar.js (Soroban / RPC errors)
   if (err.status && err.code) {

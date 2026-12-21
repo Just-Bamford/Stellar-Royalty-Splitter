@@ -38,6 +38,7 @@ import onboardingRouter from "./routes/onboarding.js";
 import { closeDatabase, initializeDatabase } from "./database/index.js";
 import { startHealthMonitor, stopHealthMonitor } from "./database/health-monitor.js";
 import { createGracefulShutdownHandler, shutdownMiddleware } from "./shutdown.js";
+import { createProcessErrorHandlers } from "./process-error-handlers.js";
 import { adminRouter } from "./routes/admin.js";
 import { snapshotRouter } from "./routes/snapshots.js";
 import { communicationsRouter } from "./routes/communications.js";
@@ -809,6 +810,9 @@ async function startServer() {
       clearWarmTimers();
     },
   });
+
+  // Unhandled rejections and uncaught exceptions: log, shut down gracefully, exit non-zero.
+  createProcessErrorHandlers({ logger, shutdown: handleShutdown }).register();
 
   process.once("SIGTERM", () => handleShutdown("SIGTERM"));
   process.once("SIGINT", () => handleShutdown("SIGINT"));

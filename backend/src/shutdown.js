@@ -23,7 +23,7 @@ export function createGracefulShutdownHandler({
   exit = process.exit,
   timeoutMs = parseInt(process.env.SHUTDOWN_TIMEOUT_MS ?? "10000", 10),
 }) {
-  return function handleShutdown(signal) {
+  return function handleShutdown(signal, { exitCode = null } = {}) {
     if (isShuttingDown) {
       logger.info(`${signal} received while shutdown is already in progress`);
       return;
@@ -71,7 +71,7 @@ export function createGracefulShutdownHandler({
       }
 
       logger.info("Graceful shutdown complete");
-      exit(serverErr ? 1 : 0);
+      exit(exitCode ?? (serverErr ? 1 : 0));
     });
   };
 }
