@@ -24,8 +24,8 @@ await jest.unstable_mockModule("../src/services/quickbooks.js", () => ({
 const mockEnsureAccountingSyncTables = jest.fn();
 const mockGetQuickBooksConnection = jest.fn();
 const mockGetUnsyncedDistributionTransactions = jest.fn();
-const mockGetDistributionTransactionById = jest.fn();
-const mockGetDistributionPayouts = jest.fn();
+const mockGetDistributionTransactionsByIds = jest.fn();
+const mockGetDistributionPayoutsForTransactions = jest.fn();
 const mockCreateAccountingSync = jest.fn();
 const mockUpdateAccountingSyncStatus = jest.fn();
 const mockAddAccountingSyncItem = jest.fn();
@@ -42,8 +42,8 @@ await jest.unstable_mockModule("../src/database/accounting-sync.js", () => ({
   ensureAccountingSyncTables: mockEnsureAccountingSyncTables,
   getQuickBooksConnection: mockGetQuickBooksConnection,
   getUnsyncedDistributionTransactions: mockGetUnsyncedDistributionTransactions,
-  getDistributionTransactionById: mockGetDistributionTransactionById,
-  getDistributionPayouts: mockGetDistributionPayouts,
+  getDistributionTransactionsByIds: mockGetDistributionTransactionsByIds,
+  getDistributionPayoutsForTransactions: mockGetDistributionPayoutsForTransactions,
   createAccountingSync: mockCreateAccountingSync,
   updateAccountingSyncStatus: mockUpdateAccountingSyncStatus,
   addAccountingSyncItem: mockAddAccountingSyncItem,
@@ -209,7 +209,7 @@ describe("QuickBooks accounting routes (#940)", () => {
   describe("POST /sync-distributions", () => {
     test("creates an invoice per payout and one journal entry per distribution", async () => {
       mockGetUnsyncedDistributionTransactions.mockReturnValue([mockDistribution]);
-      mockGetDistributionPayouts.mockReturnValue(mockPayouts);
+      mockGetDistributionPayoutsForTransactions.mockReturnValue(new Map([[42, mockPayouts]]));
       mockCreateInvoice.mockResolvedValueOnce({ id: INVOICE_ID })
         .mockResolvedValueOnce({ id: "867" });
       mockCreateJournalEntry.mockResolvedValue({ id: JOURNAL_ID });
@@ -259,8 +259,8 @@ describe("QuickBooks accounting routes (#940)", () => {
     });
 
     test("supports restricing to explicit transactionIds", async () => {
-      mockGetDistributionTransactionById.mockReturnValue(mockDistribution);
-      mockGetDistributionPayouts.mockReturnValue(mockPayouts);
+      mockGetDistributionTransactionsByIds.mockReturnValue([mockDistribution]);
+      mockGetDistributionPayoutsForTransactions.mockReturnValue(new Map([[42, mockPayouts]]));
       mockCreateInvoice.mockResolvedValue({ id: INVOICE_ID });
       mockCreateJournalEntry.mockResolvedValue({ id: JOURNAL_ID });
 
@@ -269,7 +269,11 @@ describe("QuickBooks accounting routes (#940)", () => {
         .send({ transactionIds: [42] });
 
       expect(res.status).toBe(200);
-      expect(mockGetDistributionTransactionById).toHaveBeenCalledWith(42);
+      // #1669: explicit ids are fetched in one batched query, not one per id.
+      expect(mockGetDistributionTransactionsByIds).toHaveBeenCalledTimes(1);
+      expect(mockGetDistributionTransactionsByIds).toHaveBeenCalledWith([42]);
+      expect(mockGetDistributionPayoutsForTransactions).toHaveBeenCalledTimes(1);
+      expect(mockGetDistributionPayoutsForTransactions).toHaveBeenCalledWith([42]);
       expect(res.body.data.distributions).toBe(1);
     });
 
@@ -300,7 +304,7 @@ describe("QuickBooks accounting routes (#940)", () => {
 
     test("tracks partial failure when QuickBooks rejects an entity", async () => {
       mockGetUnsyncedDistributionTransactions.mockReturnValue([mockDistribution]);
-      mockGetDistributionPayouts.mockReturnValue(mockPayouts);
+      mockGetDistributionPayoutsForTransactions.mockReturnValue(new Map([[42, mockPayouts]]));
       mockCreateInvoice.mockRejectedValueOnce(new Error("QB 400: invalid item"))
         .mockResolvedValueOnce({ id: "867" });
       mockCreateJournalEntry.mockResolvedValue({ id: JOURNAL_ID });
