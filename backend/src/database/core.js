@@ -3,6 +3,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import logger from "../logger.js";
 import { registerFieldEncryptor } from "../middleware/field-encryptor.js";
+import { useConfigDatabase } from "../config/index.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const dbPath = process.env.DATABASE_PATH ?? path.join(__dirname, "..", "..", "audit.db");
@@ -1223,6 +1224,30 @@ export function initializeDatabase() {
         );
       `,
     },
+    {
+      // #1618: runtime configuration overrides set through the admin API, plus
+      // a history of every change (who, when, old/new value, reason).
+      version: 29,
+      sql: `
+        CREATE TABLE IF NOT EXISTS app_config (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL,
+          updatedBy TEXT NOT NULL,
+          updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE IF NOT EXISTS app_config_history (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          key TEXT NOT NULL,
+          oldValue TEXT,
+          newValue TEXT,
+          changedBy TEXT NOT NULL,
+          reason TEXT,
+          changedAt DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS idx_app_config_history_key
+          ON app_config_history(key, changedAt DESC);
+      `,
+    },
     ];
 
   for (const migration of migrations) {
@@ -1247,6 +1272,9 @@ export function initializeDatabase() {
   }
 
   ensureAdvancedWebhookColumns();
+
+  // #1618: runtime configuration overrides live in app_config (migration 29).
+  useConfigDatabase(db);
 }
 
 /**

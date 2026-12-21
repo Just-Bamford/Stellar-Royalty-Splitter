@@ -37,6 +37,8 @@ import { closeDatabase, initializeDatabase } from "./database/index.js";
 import { startHealthMonitor, stopHealthMonitor } from "./database/health-monitor.js";
 import { createGracefulShutdownHandler, shutdownMiddleware } from "./shutdown.js";
 import { adminRouter } from "./routes/admin.js";
+import { createAdminConfigRouter } from "./routes/admin-config.js";
+import { getConfig, validateConfig } from "./config/index.js";
 import { snapshotRouter } from "./routes/snapshots.js";
 import apiDocsRouter from "./routes/api-docs.js";
 import { communicationsRouter } from "./routes/communications.js";
@@ -163,12 +165,12 @@ startHotReload();
 // `unref` means this maintenance timer cannot keep tests or graceful shutdowns alive.
 const logRetentionInterval = setInterval(
   () => {
-    pruneApplicationLogs(process.env.LOG_RETENTION_DAYS);
+    pruneApplicationLogs(getConfig("LOG_RETENTION_DAYS"));
   },
   6 * 60 * 60 * 1000
 );
 logRetentionInterval.unref?.();
-pruneApplicationLogs(process.env.LOG_RETENTION_DAYS);
+pruneApplicationLogs(getConfig("LOG_RETENTION_DAYS"));
 
 // Start database connection health monitor (#496)
 startHealthMonitor();
@@ -279,9 +281,10 @@ const generalLimiter = rateLimit({
   windowMs: RATE_LIMIT_WINDOW_MS,
   max: (req) => {
     if (req.headers["x-api-key"]) {
-      return parseInt(process.env.RATE_LIMIT_AUTH_MAX ?? "1000");
+      return getConfig("RATE_LIMIT_AUTH_MAX");
     }
-    return parseInt(process.env.RATE_LIMIT_MAX ?? "100");
+    // Read per request so runtime overrides apply without a redeploy (#1618).
+    return getConfig("RATE_LIMIT_MAX");
   },
   keyGenerator: (req) => req.headers["x-api-key"] || ipKeyGenerator(req.ip),
   standardHeaders: true,
@@ -310,7 +313,7 @@ const generalLimiter = rateLimit({
 // Write limiter: 10 req / configurable window per IP
 const writeLimiter = rateLimit({
   windowMs: RATE_LIMIT_WRITE_WINDOW_MS,
-  max: parseInt(process.env.RATE_LIMIT_WRITE_MAX ?? "10"),
+  max: () => getConfig("RATE_LIMIT_WRITE_MAX"),
   standardHeaders: true,
   legacyHeaders: false,
   handler: (req, res) => {
@@ -329,7 +332,7 @@ const writeLimiter = rateLimit({
 // Default: 30 req / 1 min per IP (env: RATE_LIMIT_READ_MAX).
 const readLimiter = rateLimit({
   windowMs: parseInt(process.env.RATE_LIMIT_WINDOW_MS ?? "60000"),
-  max: parseInt(process.env.RATE_LIMIT_READ_MAX ?? "30"),
+  max: () => getConfig("RATE_LIMIT_READ_MAX"),
   keyGenerator: (req) => req.headers["x-api-key"] || ipKeyGenerator(req.ip),
   standardHeaders: true,
   legacyHeaders: false,
@@ -639,6 +642,8 @@ const adminLimiter = rateLimit({
   },
 });
 app.use("/admin", adminLimiter);
+// Runtime configuration (#1618)
+app.use("/admin/config", createAdminConfigRouter());
 app.use("/admin/audit-trail", auditTrailRouter);
 app.use("/admin/permissions", permissionsRouter);
 app.use("/admin", adminRouter);
@@ -664,6 +669,11 @@ app.use(notFoundHandler);
 app.use(errorHandler);
 
 async function startServer() {
+  // #1618: refuse to start with invalid configuration instead of failing later.
+  const config = validateConfig();
+  logger.info("Configuration validated", {
+    sources: Object.fromEntries(Object.entries(config.sources).filter(([, src]) => src !== "default")),
+  });
   const PORT = process.env.PORT ?? 3001;
   let l1WarmingInterval = null;
   let l2WarmingInterval = null;
