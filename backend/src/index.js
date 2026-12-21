@@ -77,6 +77,7 @@ import { versionRouter } from "./routes/version.js";
 import { initializeWebSocket } from "./websocket.js";
 import { startSnapshotScheduler } from "./jobs/snapshot-job.js";
 import { startWebhookRetryScheduler } from "./jobs/retry-failed-webhooks.js";
+import { startTransactionReconciliationScheduler } from "./jobs/reconcile-transactions.js";
 import { adminApiKeysRouter } from "./routes/admin-api-keys.js";
 import partnerApiRouter from "./routes/partner-api.js";
 import { apiKeyAuth, meterApiCall, partnerRateLimit } from "./middleware/api-key-auth.js";
@@ -694,6 +695,9 @@ async function startServer() {
   // Start the webhook retry scheduler (#743)
   const webhookRetryScheduler = startWebhookRetryScheduler();
 
+  // Start the transaction reconciliation scheduler (#1571)
+  const transactionReconciliationScheduler = startTransactionReconciliationScheduler();
+
   // Start the finality cleanup scheduler (#finality)
   const finalityCleanupScheduler = startFinalityCleanupScheduler();
 
@@ -767,6 +771,9 @@ async function startServer() {
       }
       if (webhookRetryScheduler) {
         webhookRetryScheduler.stop();
+      }
+      if (transactionReconciliationScheduler) {
+        transactionReconciliationScheduler.stop();
       }
       if (finalityCleanupScheduler) {
         finalityCleanupScheduler.stop();

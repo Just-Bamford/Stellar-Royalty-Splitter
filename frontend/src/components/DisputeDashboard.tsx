@@ -213,9 +213,8 @@ export function DisputeDashboard({ walletAddress = null }: DisputeDashboardProps
         <DisputeDetail
           dispute={selectedDispute}
           onClose={() => setSelectedId(null)}
-          onStatusChange={(disputeId, nextStatus, adminResponse) => {
+          onStatusChange={async (disputeId, nextStatus, adminResponse) => {
             updateDisputeStatus(disputeId, nextStatus, adminResponse);
-            setSelectedId(null);
           }}
         />
       )}

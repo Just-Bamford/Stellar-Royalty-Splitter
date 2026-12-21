@@ -213,6 +213,12 @@
   font-size: 0.88rem;
 }
 
+.dispute-transition-error {
+  color: #ff8b87;
+  font-size: 0.84rem;
+  margin-top: 0.5rem;
+}
+
 .dispute-modal-backdrop {
   position: fixed;
   inset: 0;

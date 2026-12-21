@@ -932,6 +932,47 @@ export function initializeDatabase() {
       `,
     },
     {
+      // #1569: the `disputes` and `dispute_comments` tables that
+      // `src/database/disputes.js` has always queried were never created by
+      // any migration — version 23 below already creates indexes on both
+      // (idx_disputes_contract, idx_disputes_wallet_status, idx_disputes_open,
+      // idx_dispute_comments_dispute_created), which throws "no such table"
+      // on any fresh database, since migrations apply in array order, not in
+      // ascending `version` order. This is numbered 29 (the next free
+      // version) but placed here, immediately before version 23, so the
+      // tables exist before those indexes are created.
+      //
+      // Also adds `resolvedAt`/`resolverId`, set atomically alongside
+      // `status` by `updateDisputeStatus` so a dispute can never end up
+      // "resolved" with no record of when or by whom.
+      version: 29,
+      sql: `
+        CREATE TABLE IF NOT EXISTS disputes (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          ticketId TEXT NOT NULL UNIQUE,
+          walletAddress TEXT NOT NULL,
+          contractId TEXT,
+          category TEXT NOT NULL CHECK(category IN ('wrong_amount', 'missing_payment', 'other')),
+          description TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open', 'under_review', 'resolved', 'closed')),
+          adminNote TEXT,
+          resolvedAt DATETIME,
+          resolverId TEXT,
+          createdAt DATETIME NOT NULL,
+          updatedAt DATETIME NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS dispute_comments (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          disputeId INTEGER NOT NULL,
+          author TEXT NOT NULL CHECK(author IN ('contributor', 'admin')),
+          message TEXT NOT NULL,
+          createdAt DATETIME NOT NULL,
+          FOREIGN KEY(disputeId) REFERENCES disputes(id) ON DELETE CASCADE
+        );
+      `,
+    },
+    {
       // #984: Performance ÔÇö Query optimization and database indexing strategy
       version: 23,
       sql: `
