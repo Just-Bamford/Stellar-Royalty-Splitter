@@ -289,6 +289,37 @@ batchRouter.post(
       }
 
       res.status(result.failureCount > 0 ? 207 : 200).json({
+        success: result.success,
+        succeeded: result.succeeded,
+        failed: result.failed,
+        errors: result.errors,
+        batchId: result.batchId,
+        totalItems: result.totalItems,
+        successCount: result.successCount,
+        failureCount: result.failureCount,
+        results: result.results,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// Retry only the descriptors supplied by the caller (normally copied from
+// failed results). This intentionally starts a new execution and never reruns
+// successful entries from the original batch.
+batchRouter.post(
+  "/retry",
+  validate(executeBatchSchema),
+  async (req, res, next) => {
+    try {
+      const { items } = req.body;
+      const result = await executeBatch(items, null);
+      res.status(result.failureCount > 0 ? 207 : 200).json({
+        success: result.success,
+        succeeded: result.succeeded,
+        failed: result.failed,
+        errors: result.errors,
         batchId: result.batchId,
         totalItems: result.totalItems,
         successCount: result.successCount,

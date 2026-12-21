@@ -1,5 +1,6 @@
 import { jest, describe, test, expect, beforeEach } from "@jest/globals";
 import request from "supertest";
+import crypto from "crypto";
 
 // ─── Mocks ────────────────────────────────────────────────────────────────────
 
@@ -36,6 +37,20 @@ app.use("/api/v1/kyc", kycWebhooksRouter);
 
 const VALID_WALLET = "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN";
 
+async function signedKycPost(provider, payload) {
+  const secret = `test-${provider}-webhook-secret`;
+  process.env[`KYC_${provider.toUpperCase()}_WEBHOOK_SECRET`] = secret;
+  const rawBody = JSON.stringify(payload);
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const signature = crypto.createHmac("sha256", secret).update(`${timestamp}.${rawBody}`).digest("hex");
+  return request(app)
+    .post(`/api/v1/kyc/webhook/${provider}`)
+    .set("Content-Type", "application/json")
+    .set("X-Webhook-Timestamp", timestamp)
+    .set("X-Hmac-Signature", signature)
+    .send(rawBody);
+}
+
 // ─── Veriff webhook ────────────────────────────────────────────────────────────
 
 describe("POST /api/v1/kyc/webhook/veriff", () => {
@@ -57,7 +72,7 @@ describe("POST /api/v1/kyc/webhook/veriff", () => {
       status: "completed",
     });
 
-    const res = await request(app).post("/api/v1/kyc/webhook/veriff").send(veriffApproved);
+    const res = await signedKycPost("veriff", veriffApproved);
 
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
@@ -93,7 +108,7 @@ describe("POST /api/v1/kyc/webhook/veriff", () => {
       verification: { id: "session-456", status: "declined", vendorData: VALID_WALLET },
     };
 
-    const res = await request(app).post("/api/v1/kyc/webhook/veriff").send(payload);
+    const res = await signedKycPost("veriff", payload);
     expect(res.status).toBe(200);
     expect(res.body.data.outcome).toBe("declined");
     expect(mockUpsertVerification).toHaveBeenCalledWith(
@@ -120,7 +135,7 @@ describe("POST /api/v1/kyc/webhook/veriff", () => {
       },
     };
 
-    const res = await request(app).post("/api/v1/kyc/webhook/veriff").send(payload);
+    const res = await signedKycPost("veriff", payload);
     expect(res.status).toBe(200);
     expect(res.body.data.outcome).toBe("resubmission_requested");
   });
@@ -132,14 +147,14 @@ describe("POST /api/v1/kyc/webhook/veriff", () => {
       verification: { id: "session-no-wallet", status: "approved" },
     };
 
-    const res = await request(app).post("/api/v1/kyc/webhook/veriff").send(payload);
+    const res = await signedKycPost("veriff", payload);
     expect(res.status).toBe(200);
     expect(res.body.data.walletAddress).toBeNull();
     expect(mockUpsertVerification).not.toHaveBeenCalled();
   });
 
   test("returns 400 for malformed Veriff payload", async () => {
-    const res = await request(app).post("/api/v1/kyc/webhook/veriff").send({ foo: "bar" });
+    const res = await signedKycPost("veriff", { foo: "bar" });
     expect(res.status).toBe(400);
     expect(res.body.code).toBe("invalid_payload");
   });
@@ -170,7 +185,7 @@ describe("POST /api/v1/kyc/webhook/jumio", () => {
       status: "completed",
     });
 
-    const res = await request(app).post("/api/v1/kyc/webhook/jumio").send(jumioApproved);
+    const res = await signedKycPost("jumio", jumioApproved);
     expect(res.status).toBe(200);
     expect(res.body.data.outcome).toBe("approved");
     expect(res.body.data.provider).toBe("jumio");
@@ -190,13 +205,13 @@ describe("POST /api/v1/kyc/webhook/jumio", () => {
       customerInternalReference: VALID_WALLET,
     };
 
-    const res = await request(app).post("/api/v1/kyc/webhook/jumio").send(payload);
+    const res = await signedKycPost("jumio", payload);
     expect(res.status).toBe(200);
     expect(res.body.data.outcome).toBe("declined");
   });
 
   test("returns 400 for malformed Jumio payload", async () => {
-    const res = await request(app).post("/api/v1/kyc/webhook/jumio").send({ bad: "payload" });
+    const res = await signedKycPost("jumio", { bad: "payload" });
     expect(res.status).toBe(400);
   });
 });
@@ -230,5 +245,32 @@ describe("GET /api/v1/kyc/events/:walletAddress", () => {
   test("returns 400 for invalid wallet address", async () => {
     const res = await request(app).get("/api/v1/kyc/events/INVALID_ADDRESS");
     expect(res.status).toBe(400);
+  });
+});
+
+describe("KYC webhook authentication", () => {
+  test("rejects missing signatures and stale timestamps with 403", async () => {
+    delete process.env.KYC_VERIFF_WEBHOOK_SECRET;
+    const missing = await request(app)
+      .post("/api/v1/kyc/webhook/veriff")
+      .send({ verification: { id: "forged", status: "approved" } });
+    expect(missing.status).toBe(403);
+    expect(missing.body.error).toBe("forbidden");
+    expect(mockRecordKycEvent).not.toHaveBeenCalled();
+
+    const secret = "test-veriff-webhook-secret";
+    process.env.KYC_VERIFF_WEBHOOK_SECRET = secret;
+    const payload = { verification: { id: "replayed", status: "approved" } };
+    const rawBody = JSON.stringify(payload);
+    const timestamp = String(Math.floor(Date.now() / 1000) - 600);
+    const signature = crypto.createHmac("sha256", secret).update(`${timestamp}.${rawBody}`).digest("hex");
+    const stale = await request(app)
+      .post("/api/v1/kyc/webhook/veriff")
+      .set("X-Webhook-Timestamp", timestamp)
+      .set("X-Hmac-Signature", signature)
+      .send(rawBody);
+    expect(stale.status).toBe(403);
+    expect(stale.body.error).toBe("forbidden");
+    expect(mockRecordKycEvent).not.toHaveBeenCalled();
   });
 });

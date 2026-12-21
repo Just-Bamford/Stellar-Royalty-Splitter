@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useCallback } from "react";
+import React, { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import "./DocumentManager.css";
 import { EmptyState } from "./EmptyState";
 import { TruncatedText } from "./TruncatedText";
@@ -90,6 +90,8 @@ export interface DocumentManagerProps {
   contractId?: string;
   apiBaseUrl?: string;
   onDocumentSelected?: (doc: DocumentItem) => void;
+  /** Maximum source file size in bytes. Defaults to 100 MiB. */
+  maxUploadSizeBytes?: number;
 }
 
 export const DocumentManager: React.FC<DocumentManagerProps> = ({
@@ -97,6 +99,7 @@ export const DocumentManager: React.FC<DocumentManagerProps> = ({
   contractId,
   apiBaseUrl = "/api/v1",
   onDocumentSelected,
+  maxUploadSizeBytes = 100 * 1024 * 1024,
 }) => {
   // Documents state
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
@@ -148,6 +151,9 @@ export const DocumentManager: React.FC<DocumentManagerProps> = ({
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [uploadPin, setUploadPin] = useState<boolean>(true);
   const [uploading, setUploading] = useState<boolean>(false);
+  const [uploadProgress, setUploadProgress] = useState<{ percent: number; speed: number; eta: number | null } | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const activeUpload = useRef<XMLHttpRequest | null>(null);
 
   // New Version Form State
   const [versionSummary, setVersionSummary] = useState<string>("");
@@ -221,6 +227,48 @@ export const DocumentManager: React.FC<DocumentManagerProps> = ({
     });
   };
 
+  const validateUploadFile = (file: File) => {
+    if (file.size > maxUploadSizeBytes) {
+      const limit = `${Math.ceil(maxUploadSizeBytes / (1024 * 1024))} MB`;
+      throw new Error(`File exceeds the maximum upload size of ${limit}. Choose a smaller file and retry.`);
+    }
+  };
+
+  const uploadJson = (url: string, payload: unknown): Promise<void> => new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    const startedAt = Date.now();
+    activeUpload.current = xhr;
+    setUploadProgress({ percent: 0, speed: 0, eta: null });
+    setUploadError(null);
+    xhr.open("POST", url);
+    xhr.timeout = 5 * 60 * 1000;
+    xhr.setRequestHeader("Content-Type", "application/json");
+    xhr.setRequestHeader("x-user-id", currentUserAddress);
+    xhr.upload.onprogress = (event) => {
+      if (!event.lengthComputable) return;
+      const elapsed = Math.max((Date.now() - startedAt) / 1000, 0.001);
+      const speed = event.loaded / elapsed;
+      setUploadProgress({ percent: Math.round(event.loaded / event.total * 100), speed, eta: speed > 0 ? (event.total - event.loaded) / speed : null });
+    };
+    xhr.onload = () => {
+      activeUpload.current = null;
+      if (xhr.status >= 200 && xhr.status < 300) resolve();
+      else {
+        let message = "Upload failed. You can retry.";
+        try { message = JSON.parse(xhr.responseText).error || message; } catch (_e) { /* use default */ }
+        reject(new Error(message));
+      }
+    };
+    xhr.onerror = () => { activeUpload.current = null; reject(new Error("Network error during upload. You can retry.")); };
+    xhr.ontimeout = () => { activeUpload.current = null; reject(new Error("Upload timed out after 5 minutes. You can retry.")); };
+    xhr.onabort = () => { activeUpload.current = null; reject(new Error("Upload cancelled. You can retry.")); };
+    xhr.send(JSON.stringify(payload));
+  });
+
+  const cancelUpload = () => activeUpload.current?.abort();
+  const formatBytesPerSecond = (value: number) => value >= 1024 * 1024 ? `${(value / (1024 * 1024)).toFixed(1)} MB/s` : `${(value / 1024).toFixed(1)} KB/s`;
+  const formatEta = (seconds: number | null) => seconds === null ? "Calculating…" : `${Math.ceil(seconds)} sec remaining`;
+
   // Handle Document Creation / Upload
   const handleCreateDocument = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -228,54 +276,28 @@ export const DocumentManager: React.FC<DocumentManagerProps> = ({
       alert("Please provide a document title and file");
       return;
     }
-
     try {
+      validateUploadFile(uploadFile);
       setUploading(true);
+      setUploadError(null);
       const fileContent = await readFileContent(uploadFile);
-      const signersArray = uploadSigners
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean);
-      const tagsArray = uploadTags
-        .split(",")
-        .map((t) => t.trim())
-        .filter(Boolean);
-
-      const payload = {
-        title: uploadTitle.trim(),
-        docType: uploadType,
-        contractId: contractId || null,
-        description: uploadDesc.trim(),
-        tags: tagsArray,
-        fileContent,
-        fileName: uploadFile.name,
-        mimeType: uploadFile.type || "application/octet-stream",
-        signers: signersArray,
-        ownerAddress: currentUserAddress,
-        pinToIpfs: uploadPin,
-      };
-
-      const res = await fetch(`${apiBaseUrl}/documents`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-user-id": currentUserAddress,
-        },
-        body: JSON.stringify(payload),
+      const signersArray = uploadSigners.split(",").map((s) => s.trim()).filter(Boolean);
+      const tagsArray = uploadTags.split(",").map((t) => t.trim()).filter(Boolean);
+      await uploadJson(`${apiBaseUrl}/documents`, {
+        title: uploadTitle.trim(), docType: uploadType, contractId: contractId || null,
+        description: uploadDesc.trim(), tags: tagsArray, fileContent, fileName: uploadFile.name,
+        mimeType: uploadFile.type || "application/octet-stream", signers: signersArray,
+        ownerAddress: currentUserAddress, pinToIpfs: uploadPin,
       });
-
-      if (!res.ok) {
-        const errData = await res.json();
-        throw new Error(errData.error || "Document upload failed");
-      }
-
       setShowUploadModal(false);
       resetUploadForm();
       fetchDocuments();
     } catch (err: any) {
-      alert(`Error uploading document: ${err.message}`);
+      setUploadError(err.message || "Upload failed. You can retry.");
+      if (!err.message?.startsWith("File exceeds")) alert(`Error uploading document: ${err.message}`);
     } finally {
       setUploading(false);
+      setUploadProgress(null);
     }
   };
 
@@ -286,49 +308,37 @@ export const DocumentManager: React.FC<DocumentManagerProps> = ({
       alert("Please select a file for the new version");
       return;
     }
-
     try {
+      validateUploadFile(versionFile);
       setUploading(true);
+      setUploadError(null);
       const fileContent = await readFileContent(versionFile);
-      const signersArray = versionSigners
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean);
-
-      const payload = {
-        fileContent,
-        fileName: versionFile.name,
-        mimeType: versionFile.type || "application/octet-stream",
-        createdBy: currentUserAddress,
-        changeSummary: versionSummary.trim() || `Version update`,
-        signers: signersArray,
-      };
-
-      const res = await fetch(`${apiBaseUrl}/documents/${selectedDoc.id}/versions`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-user-id": currentUserAddress,
-        },
-        body: JSON.stringify(payload),
+      const signersArray = versionSigners.split(",").map((s) => s.trim()).filter(Boolean);
+      await uploadJson(`${apiBaseUrl}/documents/${selectedDoc.id}/versions`, {
+        fileContent, fileName: versionFile.name, mimeType: versionFile.type || "application/octet-stream",
+        createdBy: currentUserAddress, changeSummary: versionSummary.trim() || "Version update", signers: signersArray,
       });
-
-      if (!res.ok) {
-        const errData = await res.json();
-        throw new Error(errData.error || "Version upload failed");
-      }
-
       setShowVersionModal(false);
       setVersionFile(null);
       setVersionSummary("");
       setVersionSigners("");
       fetchDocuments();
     } catch (err: any) {
-      alert(`Error creating version: ${err.message}`);
+      setUploadError(err.message || "Upload failed. You can retry.");
+      if (!err.message?.startsWith("File exceeds")) alert(`Error creating version: ${err.message}`);
     } finally {
       setUploading(false);
+      setUploadProgress(null);
     }
   };
+
+  const renderUploadStatus = () => uploadProgress ? (
+    <div className="doc-upload-status" role="status" aria-live="polite">
+      <progress max="100" value={uploadProgress.percent} aria-label="Upload progress" />
+      <span>{uploadProgress.percent}% · {formatBytesPerSecond(uploadProgress.speed)} · {formatEta(uploadProgress.eta)}</span>
+      <button type="button" className="btn-secondary btn-sm" onClick={cancelUpload}>Cancel upload</button>
+    </div>
+  ) : uploadError ? <div className="doc-upload-error" role="alert">{uploadError} Select the file and submit again to retry.</div> : null;
 
   // Handle Document Download (with view-only vs download enforcement)
   const handleDownload = async (doc: DocumentItem, version?: number) => {
@@ -934,12 +944,14 @@ export const DocumentManager: React.FC<DocumentManagerProps> = ({
                     className="doc-input"
                     onChange={(e) => {
                       if (e.target.files && e.target.files[0]) {
+                        setUploadError(null);
                         setUploadFile(e.target.files[0]);
                       }
                     }}
                     required
                     data-testid="input-doc-file"
                   />
+                  <small>Maximum file size: {Math.ceil(maxUploadSizeBytes / (1024 * 1024))} MB</small>
                 </div>
 
                 <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
@@ -955,6 +967,7 @@ export const DocumentManager: React.FC<DocumentManagerProps> = ({
                 </div>
               </div>
 
+              {renderUploadStatus()}
               <div className="doc-modal-footer">
                 <button
                   type="button"
@@ -1026,15 +1039,18 @@ export const DocumentManager: React.FC<DocumentManagerProps> = ({
                     className="doc-input"
                     onChange={(e) => {
                       if (e.target.files && e.target.files[0]) {
+                        setUploadError(null);
                         setVersionFile(e.target.files[0]);
                       }
                     }}
                     required
                     data-testid="input-version-file"
                   />
+                  <small>Maximum file size: {Math.ceil(maxUploadSizeBytes / (1024 * 1024))} MB</small>
                 </div>
               </div>
 
+              {renderUploadStatus()}
               <div className="doc-modal-footer">
                 <button
                   type="button"

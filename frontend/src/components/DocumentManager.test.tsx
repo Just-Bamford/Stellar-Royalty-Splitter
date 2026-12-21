@@ -49,6 +49,19 @@ describe("DocumentManager Component (#1060)", () => {
 
   beforeEach(() => {
     vi.restoreAllMocks();
+    class MockXHR {
+      static latest: MockXHR;
+      upload = { onprogress: null as ((event: ProgressEvent) => void) | null };
+      status = 201; responseText = "{}"; timeout = 0; method = ""; url = "";
+      headers: Record<string, string> = {}; body = "";
+      onload: (() => void) | null = null; onerror: (() => void) | null = null;
+      ontimeout: (() => void) | null = null; onabort: (() => void) | null = null;
+      open(method: string, url: string) { this.method = method; this.url = url; }
+      setRequestHeader(name: string, value: string) { this.headers[name] = value; }
+      send(body: string) { this.body = body; MockXHR.latest = this; }
+      abort() { this.onabort?.(); }
+    }
+    vi.stubGlobal("XMLHttpRequest", MockXHR);
     global.fetch = vi.fn().mockImplementation((url: string) => {
       if (url.includes("/documents?") || url.endsWith("/documents")) {
         return Promise.resolve({
@@ -159,11 +172,56 @@ describe("DocumentManager Component (#1060)", () => {
     fireEvent.submit(form);
 
     await waitFor(() => {
-      expect(global.fetch).toHaveBeenCalledWith(
-        expect.stringContaining("/documents"),
-        expect.objectContaining({ method: "POST" }),
-      );
+      expect((XMLHttpRequest as any).latest?.url).toContain("/documents");
+      expect((XMLHttpRequest as any).latest?.method).toBe("POST");
+      expect(JSON.parse((XMLHttpRequest as any).latest.body)).toMatchObject({
+        title: "New Licensing Deal", fileContent: "test file content", fileName: "license.pdf",
+      });
+      (XMLHttpRequest as any).latest.onload?.();
     });
+    await waitFor(() => expect(screen.queryByTestId("upload-modal")).toBeNull());
+  });
+
+  it("shows live upload progress and lets the user cancel", async () => {
+    const user = userEvent.setup();
+    render(<DocumentManager currentUserAddress="GAOWNER123" />);
+    await user.click(screen.getByTestId("upload-doc-btn"));
+    fireEvent.change(screen.getByTestId("input-doc-title"), { target: { value: "Progress test" } });
+    fireEvent.change(screen.getByTestId("input-doc-file"), { target: { files: [new File(["content"], "progress.pdf")] } });
+    fireEvent.submit(screen.getByTestId("upload-modal").querySelector("form")!);
+
+    await waitFor(() => expect((XMLHttpRequest as any).latest).toBeDefined());
+    const xhr = (XMLHttpRequest as any).latest;
+    expect(xhr.timeout).toBe(300000);
+    xhr.upload.onprogress?.({ lengthComputable: true, loaded: 50, total: 100 } as ProgressEvent);
+    expect(await screen.findByText(/50% · .*\/s · .*remaining/)).toBeDefined();
+    await user.click(screen.getByRole("button", { name: "Cancel upload" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/upload cancelled/i);
+    expect(screen.getByTestId("submit-upload-btn")).toBeEnabled();
+  });
+
+  it("reports a five-minute upload timeout and leaves retry available", async () => {
+    render(<DocumentManager currentUserAddress="GAOWNER123" />);
+    fireEvent.click(screen.getByTestId("upload-doc-btn"));
+    fireEvent.change(screen.getByTestId("input-doc-title"), { target: { value: "Timeout test" } });
+    fireEvent.change(screen.getByTestId("input-doc-file"), { target: { files: [new File(["content"], "timeout.pdf")] } });
+    fireEvent.submit(screen.getByTestId("upload-modal").querySelector("form")!);
+
+    await waitFor(() => expect((XMLHttpRequest as any).latest).toBeDefined());
+    (XMLHttpRequest as any).latest.ontimeout?.();
+    expect(await screen.findByRole("alert")).toHaveTextContent(/timed out after 5 minutes/i);
+    expect(screen.getByTestId("submit-upload-btn")).toBeEnabled();
+  });
+
+  it("rejects files above the configurable upload limit without closing the form", async () => {
+    const user = userEvent.setup();
+    render(<DocumentManager currentUserAddress="GAOWNER123" maxUploadSizeBytes={5} />);
+    await user.click(screen.getByTestId("upload-doc-btn"));
+    fireEvent.change(screen.getByTestId("input-doc-title"), { target: { value: "Too large" } });
+    fireEvent.change(screen.getByTestId("input-doc-file"), { target: { files: [new File(["0123456789"], "large.pdf")] } });
+    fireEvent.submit(screen.getByTestId("upload-modal").querySelector("form")!);
+    expect(await screen.findByText(/maximum upload size/i)).toBeDefined();
+    expect(screen.getByTestId("upload-modal")).toBeDefined();
   });
 
   it("opens share modal and allows granting & revoking permissions", async () => {

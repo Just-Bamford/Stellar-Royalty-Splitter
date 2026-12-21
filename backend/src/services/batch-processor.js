@@ -80,7 +80,7 @@ export async function executeBatch(items, scheduleId = null) {
     // ── Phase 1: build XDRs (async, outside SQLite transaction) ──────────────
     // Each item is processed independently so one RPC failure doesn't abort
     // the others. Results (success or error) are collected for phase 2.
-    for (const item of items) {
+    for (const [index, item] of items.entries()) {
       const { contractId, walletAddress, tokenId } = item;
 
       try {
@@ -105,6 +105,7 @@ export async function executeBatch(items, scheduleId = null) {
         });
 
         rawResults.push({
+          index,
           contractId,
           status: "success",
           transactionId,
@@ -129,6 +130,7 @@ export async function executeBatch(items, scheduleId = null) {
         });
 
         rawResults.push({
+          index,
           contractId,
           status: "failed",
           transactionId: null,
@@ -162,7 +164,21 @@ export async function executeBatch(items, scheduleId = null) {
       failureCount,
     });
 
+    const errors = rawResults
+      .filter((result) => result.status === "failed")
+      .map((result) => ({
+        index: result.index,
+        contractId: result.contractId,
+        message: result.errorMessage,
+      }));
+
     return {
+      // Processing completed even when individual items failed; counts and errors
+      // describe partial success without misrepresenting the batch operation.
+      success: true,
+      succeeded: successCount,
+      failed: failureCount,
+      errors,
       batchId,
       totalItems: items.length,
       successCount,

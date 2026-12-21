@@ -318,27 +318,31 @@
   }
 }
 
-@media (max-width: 1024px) {
+@media (min-width: 769px) and (max-width: 1100px) {
   .app-content {
-    flex-direction: column;
-    gap: var(--spacing-md);
+    display: grid;
+    grid-template-columns: minmax(220px, 0.8fr) minmax(0, 2fr);
+    align-items: start;
+    gap: clamp(var(--spacing-sm), 2vw, var(--spacing-lg));
+    padding: clamp(var(--spacing-sm), 2vw, var(--spacing-lg));
   }
 
   .app-sidebar {
-    width: 100%;
-    position: static;
-    flex-direction: row;
-    gap: var(--spacing-sm);
-    flex-wrap: wrap;
+    width: auto;
+    min-width: 0;
+    position: sticky;
+    top: 1rem;
+    flex-direction: column;
+    flex-wrap: nowrap;
   }
 
   .sidebar-card {
-    flex: 1;
-    min-width: 250px;
+    min-width: 0;
   }
 
   .app-main {
     width: 100%;
+    min-width: 0;
   }
 }
 
@@ -554,6 +558,65 @@
     left: var(--spacing-xs);
     right: var(--spacing-xs);
     max-width: none;
+  }
+}
+
+/* Viewport, safe-area, and foldable-device safeguards. */
+html,
+body,
+#root,
+.app-wrapper {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+html,
+body {
+  overflow-x: clip;
+}
+
+.app-wrapper {
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.app-content,
+.app-main,
+.page-section,
+.sidebar-card {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.app-content {
+  padding-top: max(var(--spacing-xs), env(safe-area-inset-top, 0px));
+}
+
+/* Keep primary content in one visual region rather than straddling a hinge. */
+@media (horizontal-viewport-segments: 2) {
+  .app-content {
+    display: flex;
+    flex-direction: column;
+    width: env(viewport-segment-width 0 0, 100vw);
+    max-width: 100%;
+    margin-inline: 0;
+    padding-inline: max(var(--spacing-sm), env(safe-area-inset-left, 0px));
+  }
+
+  .app-sidebar,
+  .app-main {
+    width: 100%;
+    max-width: 100%;
+  }
+}
+
+@media (vertical-viewport-segments: 2) {
+  .app-wrapper {
+    min-height: env(viewport-segment-height 0 0, 100vh);
   }
 }
 

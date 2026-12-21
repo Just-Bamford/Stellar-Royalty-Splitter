@@ -529,3 +529,32 @@
   font-size: 2.5rem;
   margin-bottom: 12px;
 }
+
+.doc-upload-status,
+.doc-upload-error {
+  margin: 0 24px 16px;
+  padding: 12px;
+  border-radius: 6px;
+  font-size: 0.85rem;
+}
+
+.doc-upload-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  color: var(--text-secondary, #475569);
+}
+
+.doc-upload-status progress {
+  flex: 1 1 100%;
+  width: 100%;
+  height: 8px;
+  accent-color: #2563eb;
+}
+
+.doc-upload-error {
+  color: #b91c1c;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+}

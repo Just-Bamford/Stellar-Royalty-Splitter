@@ -11,7 +11,6 @@
  *   Returns paginated KYC event history for a contributor (admin use).
  */
 
-import crypto from "crypto";
 import { Router } from "express";
 import { z } from "zod";
 import { sendError, sendValidationError } from "../error-response.js";
@@ -24,35 +23,28 @@ import {
 } from "../database/index.js";
 import { upsertVerification, addAuditLog } from "../database/index.js";
 import logger from "../logger.js";
+import { verifyTimestampedWebhook } from "../utils/webhook-security.js";
 
 export const kycWebhooksRouter = Router();
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
 /**
- * Verify an HMAC-SHA256 signature sent by a KYC provider.
- * Returns true if the signature matches or if no secret is configured
- * (development / test mode).
+ * Verify a timestamped HMAC-SHA256 signature sent by a KYC provider.
  *
  * @param {string} provider  - "veriff" | "jumio"
  * @param {string} rawBody   - Raw request body string
  * @param {string} signature - Value from X-Hmac-Signature or X-Auth-Client header
  */
-function verifySignature(provider, rawBody, signature) {
-  const secret = process.env[`KYC_${provider.toUpperCase()}_WEBHOOK_SECRET`];
-  if (!secret) {
-    // No secret configured — allow through (useful in dev; warn loudly)
-    logger.warn("KYC webhook secret not configured; skipping signature verification", { provider });
-    return true;
-  }
-
-  const expected = crypto.createHmac("sha256", secret).update(rawBody).digest("hex");
-  // Constant-time comparison
-  try {
-    return crypto.timingSafeEqual(Buffer.from(signature ?? ""), Buffer.from(expected));
-  } catch {
-    return false;
-  }
+function verifySignature(provider, req, rawBody, signature) {
+  return verifyTimestampedWebhook({
+    rawBody,
+    signature,
+    timestamp: req.headers["x-webhook-timestamp"] ?? req.headers["x-timestamp"],
+    secret: process.env[`KYC_${provider.toUpperCase()}_WEBHOOK_SECRET`],
+    ip: req.ip,
+    allowedIps: process.env.KYC_WEBHOOK_ALLOWED_IPS,
+  });
 }
 
 // ─── Raw body capture middleware ─────────────────────────────────────────────
@@ -105,9 +97,14 @@ kycWebhooksRouter.post(
     const rawBody =
       req.rawBody ?? (typeof req.body === "string" ? req.body : JSON.stringify(req.body));
 
-    if (!verifySignature(provider, rawBody, sig)) {
-      logger.warn("KYC webhook signature verification failed", { provider, ip: req.ip });
-      return sendError(res, 401, "invalid_signature", "Webhook signature verification failed");
+    const verification = verifySignature(provider, req, rawBody, sig);
+    if (!verification.ok) {
+      logger.warn("KYC webhook authentication rejected", {
+        provider,
+        ip: req.ip,
+        reason: verification.reason,
+      });
+      return res.status(403).json({ error: "forbidden", message: "Webhook authentication failed" });
     }
 
     // Normalise provider payload

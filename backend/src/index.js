@@ -384,6 +384,18 @@ app.use((req, _res, next) => {
 
 // Global max request body size ÔÇö configurable via env, defaults to prior hardcoded value.
 const MAX_REQUEST_BODY_SIZE = process.env.MAX_REQUEST_BODY_SIZE ?? "10kb";
+// File content travels inside document JSON payloads, so use a dedicated
+// ceiling without relaxing the limit for every API endpoint.
+const DOCUMENT_UPLOAD_REQUEST_LIMIT = process.env.DOCUMENT_UPLOAD_REQUEST_LIMIT ?? "135mb";
+app.use(
+  "/api/v1/documents",
+  express.json({
+    limit: DOCUMENT_UPLOAD_REQUEST_LIMIT,
+    verify: (req, _res, buf) => {
+      req.rawBody = buf.toString("utf8");
+    },
+  })
+);
 // `verify` stashes the raw request bytes on every request (cheap ÔÇö the
 // buffer is already in memory from parsing). Routes that need to verify an
 // HMAC signature over the exact bytes the sender signed (e.g.
