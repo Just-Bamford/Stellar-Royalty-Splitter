@@ -402,6 +402,44 @@ Exposes:
 - `stellar_horizon_response_time_average_ms`
 - `stellar_horizon_response_time_count`
 
+## Long-running operations
+
+Progress for operations that take more than a few seconds (`backend/src/operations.js`). Each operation reports `percent`, `etaSeconds` and `clientTimeoutMs` (expected duration plus a 30 s buffer). Operations owned by an API key user are visible only to that user; other ids return 404.
+
+### `GET /api/v1/operations/:id/progress`
+
+Polling fallback. Returns the current snapshot (`status`: `running`, `completed` or `failed`).
+
+### `GET /api/v1/operations/:id/stream`
+
+Server-Sent Events. A `progress` event every 5 seconds (which also keeps proxies from closing the connection), then one `done` event. If the operation is still running past `clientTimeoutMs`, the stream sends `timeout` and closes.
+
+## Account deletion
+
+All routes need an API key (`x-api-key`) and are rate limited like other writes. Passwords are checked on the server.
+
+### `PUT /api/v1/accounts/me/password`
+
+Body: `{ "newPassword": "...", "currentPassword": "..." }`. Minimum 12 characters. `currentPassword` is required when a password is already set.
+
+### `GET /api/v1/accounts/me/export`
+
+Returns the account record, payment preference and digest subscription as JSON.
+
+### `DELETE /api/v1/accounts/me`
+
+Body: `{ "password": "...", "reason": "optional, max 500 chars" }`. Returns `202` with `requestId`, `expiresAt` and `confirmWith`. The confirmation window is 24 hours. A new request replaces the pending one.
+
+Errors: `409 password_not_set`, `403 invalid_password`, `400 invalid_reason`.
+
+### `POST /api/v1/accounts/me/deletion/confirm`
+
+Body: `{ "password": "..." }`. Inside the window, deletes the API keys, payment preference, digest subscription and user row, and writes an `account_deletion_audit` entry with timestamp and reason. Returns `200`.
+
+Errors: `409 no_pending_deletion`, `410 deletion_window_expired`, `403 invalid_password`.
+
+Royalty contracts are on-chain and shared between collaborators, so they are not deleted by this endpoint.
+
 ## Local Seed
 
 ### `scripts/seed.ts`

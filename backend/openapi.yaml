@@ -20627,7 +20627,7 @@ x-error-codes:
       - 401
     stable: false
     retryable: false
-    meaning: "api key required"
+    meaning: "An API key is required for account routes"
   - code: "api_key_revoked"
     statuses:
       - 401
@@ -21438,6 +21438,12 @@ x-error-codes:
     stable: false
     retryable: false
     meaning: "opensea processing error"
+  - code: "operation_not_found"
+    statuses:
+      - 404
+    stable: false
+    retryable: false
+    meaning: "Operation not found"
   - code: "phone_number_required"
     statuses:
       - 400
