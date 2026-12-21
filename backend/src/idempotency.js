@@ -54,6 +54,10 @@ export const dedupMetrics = {
 // registering the same request in the in-flight map a second time.
 const DEDUPLICATION_HANDLED = Symbol("idempotencyDeduplicationHandled");
 
+// Explicit operation name given to `deduplicationMiddleware`, so the persistent
+// cache uses the same operation scope as the in-flight map.
+const DEDUPLICATION_OPERATION = Symbol("idempotencyDeduplicationOperation");
+
 function parsePositiveInteger(value, fallback) {
   const parsed = Number.parseInt(value ?? "", 10);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
@@ -357,6 +361,7 @@ function runInFlightDeduplication(req, res, next, operation) {
 export function deduplicationMiddleware(operation) {
   return function inFlightDeduplicationMiddleware(req, res, next) {
     req[DEDUPLICATION_HANDLED] = true;
+    req[DEDUPLICATION_OPERATION] = operation;
     return runInFlightDeduplication(req, res, next, operation);
   };
 }
@@ -435,8 +440,13 @@ export function idempotencyMiddleware(req, res, next) {
     );
   }
 
+  // The persistent cache is scoped to the operation, as the in-flight map is.
+  // Keying on the raw header alone would let one endpoint replay another
+  // endpoint's response when a client reuses a key.
+  const cacheKey = createDeduplicationKey(resolveOperationName(req), idempotencyKey);
+
   // Check the persistent cache before joining/creating an in-flight request.
-  const cachedResponse = getCachedResponse(idempotencyKey);
+  const cachedResponse = getCachedResponse(cacheKey);
   if (cachedResponse) {
     logger.info(`Returning cached response for idempotency key: ${idempotencyKey}`);
     return res.status(cachedResponse.status).json(cachedResponse.body);
@@ -446,10 +456,18 @@ export function idempotencyMiddleware(req, res, next) {
   // In that case it owns the in-flight entry and this middleware only provides
   // persistent response caching.
   if (req[DEDUPLICATION_HANDLED]) {
-    return installPersistentResponseCache(req, res, next, idempotencyKey);
+    return installPersistentResponseCache(req, res, next, cacheKey);
   }
 
-  return runPersistentAndInFlight(req, res, next, idempotencyKey);
+  return runPersistentAndInFlight(req, res, next, cacheKey);
+}
+
+/**
+ * Operation name used to scope persistent idempotency entries. Uses the name
+ * passed to `deduplicationMiddleware` when one was installed on the route.
+ */
+function resolveOperationName(req) {
+  return getOperationName(req, req?.[DEDUPLICATION_OPERATION]);
 }
 
 function installPersistentResponseCache(req, res, next, idempotencyKey) {

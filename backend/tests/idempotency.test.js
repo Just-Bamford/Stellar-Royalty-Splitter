@@ -15,6 +15,7 @@ const {
   cacheResponse,
   clearCache,
   getCacheStats,
+  createDeduplicationKey,
   idempotencyMiddleware,
 } = await import("../src/idempotency.js");
 
@@ -291,9 +292,11 @@ describe("Idempotency middleware", () => {
     res2.status(200);
     res2.json({ xdr: "xdr-2", transactionId: "tx-2" });
 
-    // Verify both are cached independently
-    const cached1 = getCachedResponse(key1);
-    const cached2 = getCachedResponse(key2);
+    // Verify both are cached independently. Entries are scoped to the operation
+    // (#1640), so look them up with the same operation name the fixture resolves to.
+    const scope = "UNKNOWN:unknown";
+    const cached1 = getCachedResponse(createDeduplicationKey(scope, key1));
+    const cached2 = getCachedResponse(createDeduplicationKey(scope, key2));
 
     expect(cached1.body.transactionId).toBe("tx-1");
     expect(cached2.body.transactionId).toBe("tx-2");
