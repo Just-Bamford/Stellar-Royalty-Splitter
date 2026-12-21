@@ -290,21 +290,36 @@ router.get("/vesting/:scheduleId/releases", attachRole, requireRole("viewer"), (
 });
 
 /**
- * DELETE /api/v1/vesting/:scheduleId
- * Cancel a vesting schedule (admin only)
+ * Cancel a vesting schedule (admin only).
+ * Shared by POST /api/v1/vesting/:scheduleId/cancel and DELETE /api/v1/vesting/:scheduleId.
  */
-router.delete("/vesting/:scheduleId", attachRole, requireRole("admin"), (req, res) => {
+function cancelSchedule(req, res) {
   try {
     const { scheduleId } = req.params;
-    const { reason } = req.body;
+    const { reason } = req.body || {};
     const cancelledBy = req.user?.walletAddress || "admin";
+    const id = parseInt(scheduleId);
+    const cancellationReason = reason || "Cancelled by admin";
 
-    const schedule = getVestingSchedule(parseInt(scheduleId));
+    const schedule = getVestingSchedule(id);
     if (!schedule) {
       return sendError(res, 404, "not_found", "Vesting schedule not found");
     }
+    if (schedule.status !== "active") {
+      return sendError(res, 409, "already_canceled", `Vesting schedule is already ${schedule.status}`);
+    }
 
-    cancelVestingSchedule(parseInt(scheduleId), cancelledBy, reason || "Cancelled by admin");
+    try {
+      cancelVestingSchedule(id, cancelledBy, cancellationReason);
+    } catch (err) {
+      if (err.message.includes("already cancelled")) {
+        return sendError(res, 409, "already_canceled", err.message);
+      }
+      if (err.message.includes("not found")) {
+        return sendError(res, 404, "not_found", err.message);
+      }
+      throw err;
+    }
 
     // Add audit log entry
     addAuditEntry({
@@ -312,24 +327,40 @@ router.delete("/vesting/:scheduleId", attachRole, requireRole("admin"), (req, re
       action: "vesting_schedule_cancelled",
       user: cancelledBy,
       details: {
-        scheduleId: parseInt(scheduleId),
-        reason,
+        scheduleId: id,
+        reason: cancellationReason,
       },
       category: "admin_action",
       severity: "warning",
     });
 
-    res.json({
+    return res.json({
       success: true,
+      schedule: {
+        ...schedule,
+        status: "cancelled",
+        cancelledBy,
+        cancelledAt: new Date().toISOString(),
+        cancellationReason,
+      },
       message: "Vesting schedule cancelled",
     });
   } catch (err) {
     logger.error("Failed to cancel vesting schedule", { error: err.message });
-    if (err.message.includes("not found") || err.message.includes("already cancelled")) {
-      return sendError(res, 404, "not_found", err.message);
-    }
-    return sendError(res, 500, "server_error", "Failed to cancel vesting schedule");
+    return sendError(res, 500, "cancellation_failed", "Failed to cancel vesting schedule");
   }
-});
+}
+
+/**
+ * POST /api/v1/vesting/:scheduleId/cancel
+ * Cancel a vesting schedule (admin only)
+ */
+router.post("/vesting/:scheduleId/cancel", attachRole, requireRole("admin"), cancelSchedule);
+
+/**
+ * DELETE /api/v1/vesting/:scheduleId
+ * Cancel a vesting schedule (admin only)
+ */
+router.delete("/vesting/:scheduleId", attachRole, requireRole("admin"), cancelSchedule);
 
 export const vestingRouter = router;

@@ -260,3 +260,84 @@ describe("GET /api/v1/vesting/statistics/:beneficiary", () => {
     expect(mockGetVestingStatistics).not.toHaveBeenCalled();
   });
 });
+
+// ─── Vesting schedule cancellation ────────────────────────────────────────────
+
+describe("POST /api/v1/vesting/:scheduleId/cancel", () => {
+  const cancelUrl = "/api/v1/vesting/42/cancel";
+
+  test("fetches the schedule first and returns 404 not_found when it does not exist", async () => {
+    mockGetVestingSchedule.mockReset().mockReturnValue(null);
+
+    const res = await request(app).post(cancelUrl).set("x-role", "admin").send({ reason: "test" });
+
+    expect(res.status).toBe(404);
+    expect(res.body.code).toBe("not_found");
+    expect(mockGetVestingSchedule).toHaveBeenCalledWith(42);
+    expect(mockCancelVestingSchedule).not.toHaveBeenCalled();
+  });
+
+  test("returns 409 already_canceled when the schedule is already cancelled", async () => {
+    mockGetVestingSchedule.mockReset().mockReturnValue({ ...SCHEDULE, status: "cancelled" });
+
+    const res = await request(app).post(cancelUrl).set("x-role", "admin");
+
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe("already_canceled");
+    expect(mockCancelVestingSchedule).not.toHaveBeenCalled();
+  });
+
+  test("returns 200 with cancelled schedule data on success", async () => {
+    mockGetVestingSchedule.mockReset().mockReturnValue(SCHEDULE);
+    mockCancelVestingSchedule.mockReset();
+    mockAddAuditEntry.mockReset();
+
+    const res = await request(app).post(cancelUrl).set("x-role", "admin").send({ reason: "budget cut" });
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(res.body.schedule).toMatchObject({
+      id: 42,
+      status: "cancelled",
+      cancellationReason: "budget cut",
+    });
+    expect(mockGetVestingSchedule).toHaveBeenCalledWith(42);
+    expect(mockCancelVestingSchedule).toHaveBeenCalledWith(42, "GADMIN", "budget cut");
+    expect(mockAddAuditEntry).toHaveBeenCalled();
+  });
+
+  test("maps an already-cancelled database error to 409 already_canceled", async () => {
+    mockGetVestingSchedule.mockReset().mockReturnValue(SCHEDULE);
+    mockCancelVestingSchedule.mockReset().mockImplementation(() => {
+      throw new Error("Vesting schedule 42 not found or already cancelled");
+    });
+
+    const res = await request(app).post(cancelUrl).set("x-role", "admin");
+
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe("already_canceled");
+    expect(res.body.error).toBe("Vesting schedule 42 not found or already cancelled");
+  });
+
+  test("returns 403 for non-admin callers", async () => {
+    mockGetVestingSchedule.mockReset();
+
+    const res = await request(app).post(cancelUrl).set("x-role", "viewer");
+
+    expect(res.status).toBe(403);
+    expect(mockGetVestingSchedule).not.toHaveBeenCalled();
+    expect(mockCancelVestingSchedule).not.toHaveBeenCalled();
+  });
+});
+
+describe("DELETE /api/v1/vesting/:scheduleId", () => {
+  test("also fetches the schedule before cancelling", async () => {
+    mockGetVestingSchedule.mockReset().mockReturnValue(null);
+
+    const res = await request(app).delete("/api/v1/vesting/42").set("x-role", "admin");
+
+    expect(res.status).toBe(404);
+    expect(res.body.code).toBe("not_found");
+    expect(mockCancelVestingSchedule).not.toHaveBeenCalled();
+  });
+});
