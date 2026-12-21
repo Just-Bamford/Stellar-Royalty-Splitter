@@ -49,6 +49,7 @@ import { initializeKeyManager } from "./services/key-manager.js";
 import { sendError, notFoundHandler, errorHandler } from "./error-response.js";
 import { preferencesRouter } from "./routes/preferences.js";
 import { operationsRouter } from "./routes/operations.js";
+import { accountsRouter } from "./routes/accounts.js";
 import { templatesRouter } from "./routes/templates.js";
 import { contractTemplatesRouter } from "./routes/contract-templates.js";
 import emailDigestRouter from "./routes/email-digest.js";
@@ -494,6 +495,9 @@ app.use("/api/v1/health", healthRouter);
 app.use(livenessRouter);
 app.use("/api/v1/preferences", preferencesRouter);
 app.use("/api/v1/operations", operationsRouter);
+// Password-checked account deletion is rate limited like other writes (#1634)
+app.use("/api/v1/accounts", writeLimiter);
+app.use("/api/v1/accounts", accountsRouter);
 app.use("/api/v1/templates", templatesRouter);
 app.use("/api/v1/contract-templates", contractTemplatesRouter);
 app.use("/api/v1", emailDigestRouter);

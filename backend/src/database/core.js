@@ -1264,6 +1264,41 @@ export function initializeDatabase() {
         );
       `,
     },
+
+    {
+      // #1634: account deletion. Passwords are stored as scrypt hashes on the
+      // user row; deletion requests carry a 24-hour confirmation window; the
+      // audit table outlives the user row so each deletion stays on record.
+      version: 29,
+      sql: `
+        ALTER TABLE users ADD COLUMN passwordHash TEXT;
+
+        CREATE TABLE IF NOT EXISTS account_deletion_requests (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          userId INTEGER NOT NULL,
+          walletAddress TEXT,
+          reason TEXT,
+          status TEXT NOT NULL DEFAULT 'pending'
+            CHECK(status IN ('pending', 'completed', 'expired')),
+          requestedAt TEXT NOT NULL,
+          expiresAt TEXT NOT NULL,
+          completedAt TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_account_deletion_requests_user
+          ON account_deletion_requests(userId, status);
+
+        CREATE TABLE IF NOT EXISTS account_deletion_audit (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          requestId INTEGER,
+          userId INTEGER,
+          walletAddress TEXT,
+          reason TEXT,
+          action TEXT NOT NULL,
+          timestamp TEXT NOT NULL,
+          details TEXT
+        );
+      `,
+    },
     ];
 
   for (const migration of migrations) {
