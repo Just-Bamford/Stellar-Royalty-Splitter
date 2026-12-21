@@ -72,3 +72,32 @@ The `royalty-splitter-api-canary` scrape job labels the canary process `deployme
 | `RoyaltySplitterAuditTrailTampered` | Treat as a security incident. Preserve the host and `AUDIT_TRAIL_DB_PATH`, compare with the daily exports in the Object Lock archive bucket, and do not restart or "fix" the file. |
 | `RoyaltySplitterAuditTrailWriteFailures` | Check disk space and permissions on `AUDIT_TRAIL_DB_PATH`. State changes made while this fires are missing from the compliance record. |
 | `RoyaltySplitterAuditTrailVerificationStale` | Run `POST /admin/audit-trail/verify` and check the API logs for `audit_trail_*` events. |
+
+## API telemetry metrics (#1632)
+
+Every route mounted in `backend/src/index.js` is wrapped by `httpMetricsMiddleware`, so each response records a count, a duration and a status. The route label is the matched Express pattern (for example `/api/v1/history/:contractId`); requests that match no route use `unmatched`.
+
+| Metric | Type | Labels | Meaning |
+| --- | --- | --- | --- |
+| `http_requests_total` | counter | `method`, `route`, `status` | Requests handled, per route and status |
+| `http_request_duration_seconds` | histogram | `method`, `route`, `status` | Request latency in seconds |
+| `stellar_distributions_total` | counter | `outcome` | Distribution lifecycle (`built`, `confirmed`, `failed`) |
+| `stellar_collaborator_payouts_total` | counter | `contractId`, `collaborator` | Payouts recorded per collaborator (bounded series) |
+| `stellar_rpc_retries_total` | counter | `operationType` | RPC retry attempts after transient failures |
+| `stellar_rpc_retry_successes_total` / `stellar_rpc_retry_exhausted_total` | counter | `operationType` | Retries that recovered or gave up |
+| `stellar_rpc_operation_duration_seconds` | histogram | `operationType` | Soroban RPC call latency |
+
+Example PromQL for dashboard panels:
+
+- Throughput: `sum(rate(http_requests_total[5m]))`
+- Error rate (5xx share): `sum(rate(http_requests_total{status=~"5.."}[5m])) / sum(rate(http_requests_total[5m]))`
+- p50 / p95 / p99 latency: `histogram_quantile(0.50|0.95|0.99, sum by (le) (rate(http_request_duration_seconds_bucket[5m])))`
+- Slowest routes (p99): `histogram_quantile(0.99, sum by (le, route) (rate(http_request_duration_seconds_bucket[5m])))`
+- Distribution failures in 1h: `increase(stellar_distributions_total{outcome="failed"}[1h])`
+- Retry pressure: `sum by (operationType) (rate(stellar_rpc_retries_total[5m]))`
+
+Alerts in `royalty-splitter-alerts.yml` that use these series:
+
+- `RoyaltySplitterHighErrorRate`: 5xx ratio above 5% for 5 minutes (critical).
+- `RoyaltySplitterP99LatencyHigh`: p99 above 5 seconds for 5 minutes (warning).
+- `RoyaltySplitterHighRequestLatency`: p95 above 2 seconds for 10 minutes (warning).

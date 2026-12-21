@@ -184,6 +184,8 @@ startHealthMonitor();
 
 const app = express();
 
+// Instrument every route, including those mounted below (marketplaces included) (#1632)
+app.use(httpMetricsMiddleware);
 
 const marketplaceDiscoveryRoutes = require('./routes/marketplaces/discovery');
 app.use('/api/v1/marketplaces', marketplaceDiscoveryRoutes);
@@ -213,9 +215,6 @@ app.use(requestLogger);
 
 // HTTP response time tracking, APM metrics, X-Response-Time header, and P95 latency alerts (#985)
 app.use(responseTimeMiddleware());
-
-// HTTP request count + latency histograms (#935), also the canary's health signal (#936)
-app.use(httpMetricsMiddleware);
 
 // Advanced traffic shaping: token bucket per endpoint, prioritization, and
 // backpressure (429 + Retry-After, cached-data degradation) (#traffic-shaping).
