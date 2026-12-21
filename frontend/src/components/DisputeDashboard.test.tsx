@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { DisputeDashboard } from "./DisputeDashboard";
 
@@ -13,7 +13,7 @@ describe("DisputeDashboard", () => {
     expect(screen.getAllByText("Open").length).toBeGreaterThan(0);
   });
 
-  it("opens a dispute detail panel and lets an admin resolve it", () => {
+  it("opens a dispute detail panel and lets an admin resolve it", async () => {
     render(<DisputeDashboard />);
 
     fireEvent.click(screen.getByText("Payout mismatch for September cycle"));
@@ -24,6 +24,10 @@ describe("DisputeDashboard", () => {
 
     fireEvent.click(resolveButton);
 
-    expect(screen.queryByRole("button", { name: "Resolve" })).not.toBeInTheDocument();
+    // The transition is async (#1570): the modal closes once it resolves,
+    // not synchronously on click.
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Resolve" })).not.toBeInTheDocument(),
+    );
   });
 });

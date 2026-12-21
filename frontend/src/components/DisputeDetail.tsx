@@ -1,11 +1,12 @@
 import { useMemo, useState } from "react";
 import type { Dispute, DisputeStatus } from "../hooks/queries/useDisputes";
 import { DisputeTimeline } from "./DisputeTimeline";
+import { useDisputeStatusTransition } from "../hooks/useDisputeStatusTransition";
 
 interface DisputeDetailProps {
   dispute: Dispute;
   onClose: () => void;
-  onStatusChange: (disputeId: string, nextStatus: DisputeStatus, adminResponse?: string) => void;
+  onStatusChange: (disputeId: string, nextStatus: DisputeStatus, adminResponse?: string) => Promise<void>;
 }
 
 export function DisputeDetail({
@@ -14,6 +15,18 @@ export function DisputeDetail({
   onStatusChange,
 }: DisputeDetailProps) {
   const [response, setResponse] = useState(dispute.adminResponse ?? "");
+  const [pendingAction, setPendingAction] = useState<DisputeStatus | null>(null);
+  const { isLoading, error, transition } = useDisputeStatusTransition(onStatusChange);
+
+  const handleStatusChange = async (nextStatus: DisputeStatus) => {
+    setPendingAction(nextStatus);
+    const succeeded = await transition(dispute.id, nextStatus, response || dispute.adminResponse);
+    if (succeeded) {
+      onClose();
+    } else {
+      setPendingAction(null);
+    }
+  };
 
   const statusLabel = useMemo(() => {
     return dispute.status === "clawed-back"
@@ -79,25 +92,34 @@ export function DisputeDetail({
               <button
                 type="button"
                 className="action-btn primary"
-                onClick={() => onStatusChange(dispute.id, "resolved", response || dispute.adminResponse)}
+                onClick={() => handleStatusChange("resolved")}
+                disabled={isLoading}
               >
-                Resolve
+                {isLoading && pendingAction === "resolved" ? "Resolving\u2026" : "Resolve"}
               </button>
               <button
                 type="button"
                 className="action-btn warn"
-                onClick={() => onStatusChange(dispute.id, "clawed-back", response || dispute.adminResponse)}
+                onClick={() => handleStatusChange("clawed-back")}
+                disabled={isLoading}
               >
-                Clawback
+                {isLoading && pendingAction === "clawed-back" ? "Clawing back\u2026" : "Clawback"}
               </button>
               <button
                 type="button"
                 className="action-btn secondary"
-                onClick={() => onStatusChange(dispute.id, "open", response || dispute.adminResponse)}
+                onClick={() => handleStatusChange("open")}
+                disabled={isLoading}
               >
-                Reopen
+                {isLoading && pendingAction === "open" ? "Reopening\u2026" : "Reopen"}
               </button>
             </div>
+
+            {error && (
+              <p role="alert" className="dispute-transition-error">
+                {error}
+              </p>
+            )}
           </div>
 
           <div className="dispute-modal-sidebar">
