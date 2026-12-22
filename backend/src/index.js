@@ -20,6 +20,7 @@ import { getRateLimitConfig } from "./rate-limit-config.js";
 import { verifySignatureMiddleware } from "./verify-signature.js";
 import { initializeRouter } from "./routes/initialize.js";
 import { distributeRouter } from "./routes/distribute.js";
+import { confirmationsRouter } from "./routes/confirmations.js";
 import { batchDistributeRouter } from "./routes/batch-distribute.js";
 import { collaboratorsRouter } from "./routes/collaborators.js";
 import { clearWarmTimers } from "./routes/collaborators.js";
@@ -467,6 +468,7 @@ app.use("/api/v1/secondary-royalty", verifySignatureMiddleware);
 
 app.use("/api/v1/initialize", initializeRouter);
 app.use("/api/v1/distribute", distributeRouter);
+app.use("/api/v1/confirmations", confirmationsRouter);
 app.use("/api/v1/batch-distribute", batchDistributeRouter);
 app.use("/api/v1/collaborators", collaboratorsRouter);
 app.use("/api/v1/secondary-royalty", secondaryRoyaltyRouter);

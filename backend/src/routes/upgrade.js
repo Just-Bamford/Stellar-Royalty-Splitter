@@ -18,6 +18,7 @@ import {
   MIN_UPGRADE_TIMELOCK_SECS,
   MAX_UPGRADE_TIMELOCK_SECS,
 } from "../services/upgrade-manager.js";
+import { requireSensitiveConfirmation } from "../services/sensitive-confirmation.js";
 
 const { Contract, SorobanRpc, TransactionBuilder, BASE_FEE, Account, xdr } = StellarSdk;
 
@@ -77,7 +78,8 @@ function sendUpgradeError(res, err, fallbackCode) {
 }
 
 // ─── POST /api/v1/contract/upgrade ────────────────────────────────────────
-upgradeRouter.post("/upgrade", requireAdminBearerOrRole("admin"), async (req, res, next) => {
+// Contract upgrades always need an emailed confirmation, whatever their value (#1630).
+const validateUpgrade = (req, res, next) => {
   const result = upgradeSchema.safeParse(req.body);
   if (!result.success) {
     return sendValidationError(
@@ -85,8 +87,20 @@ upgradeRouter.post("/upgrade", requireAdminBearerOrRole("admin"), async (req, re
       result.error.issues.map((e) => ({ field: e.path.join("."), message: e.message }))
     );
   }
+  req.body = result.data;
+  next();
+};
 
-  const { contractId, walletAddress, wasmHash } = result.data;
+const confirmUpgrade = requireSensitiveConfirmation({
+  operation: "contract_upgrade",
+  always: true,
+  actor: (req) => req.body.walletAddress,
+  contractId: (req) => req.body.contractId,
+  details: (req) => ({ "New WASM hash": req.body.wasmHash }),
+});
+
+upgradeRouter.post("/upgrade", requireAdminBearerOrRole("admin"), validateUpgrade, confirmUpgrade, async (req, res, next) => {
+  const { contractId, walletAddress, wasmHash } = req.body;
 
   try {
     const hashBytes = Buffer.from(wasmHash, "hex");

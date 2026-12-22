@@ -25,6 +25,7 @@ import {
   deferPayment,
   STROOPS_PER_XLM,
 } from "../services/minimum-payment-threshold.js";
+import { requireSensitiveConfirmation, stroopsToUsd } from "../services/sensitive-confirmation.js";
 
 export const distributeRouter = Router();
 
@@ -44,6 +45,17 @@ distributeRouter.post(
   deduplicationMiddleware("distribute"),
   idempotencyMiddleware,
   validate(distributeSchema),
+  // Distributions worth more than SENSITIVE_OPERATION_THRESHOLD_USD (default
+  // $100) need an emailed confirmation before the transaction is built
+  // (#1630). `amount` is in stroops; it is valued at the current XLM/USD
+  // price, and an unavailable price counts as over the threshold.
+  requireSensitiveConfirmation({
+    operation: "distribute",
+    amountUsd: (req) => stroopsToUsd(req.body.amount),
+    actor: (req) => req.body.walletAddress,
+    contractId: (req) => req.body.contractId,
+    details: (req) => ({ Token: req.body.tokenId }),
+  }),
   async (req, res, next) => {
     try {
       const { contractId, walletAddress, tokenId } = req.body;
