@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useLayoutEffect, useCallback, useRef } from "react";
+import { Placement, computeTooltipPosition } from "../lib/tooltip-position";
 import "./OnboardingWalkthrough.css";
 
 interface OnboardingStep {
@@ -51,6 +52,8 @@ export const OnboardingWalkthrough: React.FC<OnboardingWalkthroughProps> = ({
     top: 0,
     left: 0,
   });
+  const [placement, setPlacement] = useState<Placement>("bottom");
+  const tooltipRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const completed = localStorage.getItem(STORAGE_KEY);
@@ -59,44 +62,34 @@ export const OnboardingWalkthrough: React.FC<OnboardingWalkthroughProps> = ({
     }
   }, []);
 
-  useEffect(() => {
-    if (!isVisible) return;
-
+  // #1627: position in viewport coordinates (the tooltip is position: fixed),
+  // flip to another side when there's no room, and clamp inside the screen.
+  const reposition = useCallback(() => {
     const step = STEPS[currentStep];
     const targetElement = document.querySelector(step.targetElement);
+    const tooltip = tooltipRef.current;
+    if (!targetElement || !tooltip) return;
+    const rect = targetElement.getBoundingClientRect();
+    const next = computeTooltipPosition(
+      { top: rect.top, left: rect.left, width: rect.width, height: rect.height },
+      { width: tooltip.offsetWidth, height: tooltip.offsetHeight },
+      { width: window.innerWidth, height: window.innerHeight },
+      step.position,
+    );
+    setPosition({ top: next.top, left: next.left });
+    setPlacement(next.placement);
+  }, [currentStep]);
 
-    if (targetElement) {
-      const rect = targetElement.getBoundingClientRect();
-      const scrollTop =
-        window.pageYOffset || document.documentElement.scrollTop;
-      const scrollLeft =
-        window.pageXOffset || document.documentElement.scrollLeft;
-
-      let top = rect.top + scrollTop;
-      let left = rect.left + scrollLeft;
-
-      switch (step.position) {
-        case "bottom":
-          top = rect.bottom + scrollTop + 10;
-          left = rect.left + scrollLeft;
-          break;
-        case "top":
-          top = rect.top + scrollTop - 10;
-          left = rect.left + scrollLeft;
-          break;
-        case "left":
-          top = rect.top + scrollTop;
-          left = rect.left + scrollLeft - 10;
-          break;
-        case "right":
-          top = rect.top + scrollTop;
-          left = rect.right + scrollLeft + 10;
-          break;
-      }
-
-      setPosition({ top, left });
-    }
-  }, [isVisible, currentStep]);
+  useLayoutEffect(() => {
+    if (!isVisible) return;
+    reposition();
+    window.addEventListener("resize", reposition);
+    window.addEventListener("scroll", reposition, true);
+    return () => {
+      window.removeEventListener("resize", reposition);
+      window.removeEventListener("scroll", reposition, true);
+    };
+  }, [isVisible, reposition]);
 
   function nextStep() {
     if (currentStep < STEPS.length - 1) {
@@ -127,14 +120,18 @@ export const OnboardingWalkthrough: React.FC<OnboardingWalkthroughProps> = ({
     <>
       <div className="onboarding-overlay" onClick={skipWalkthrough} />
       <div
+        ref={tooltipRef}
         className="onboarding-tooltip"
+        role="dialog"
+        aria-labelledby="onboarding-step-title"
+        data-placement={placement}
         style={{
           top: `${position.top}px`,
           left: `${position.left}px`,
         }}
       >
         <div className="onboarding-header">
-          <h3>{step.title}</h3>
+          <h3 id="onboarding-step-title">{step.title}</h3>
           <button
             className="onboarding-close"
             onClick={skipWalkthrough}

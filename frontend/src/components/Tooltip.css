@@ -1,0 +1,16 @@
+/* Tooltip (#1627): fixed so positions are viewport-based; never intercepts
+   clicks; dark background with white text (~17:1 contrast) at a readable size. */
+.app-tooltip {
+  position: fixed;
+  z-index: var(--z-tooltip, 1070);
+  max-width: min(280px, calc(100vw - 16px));
+  padding: 0.5rem 0.75rem;
+  border-radius: 6px;
+  background: #111827;
+  color: #ffffff;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+  pointer-events: none;
+}
