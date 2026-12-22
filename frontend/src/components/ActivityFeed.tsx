@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { useSocialStore, ALL_BADGES, type ActivityFeedItem } from "../store/socialStore";
+import { SafeImage } from "./SafeImage";
 import "./ActivityFeed.css";
 
 interface ActivityFeedProps {
@@ -69,7 +70,7 @@ export const ActivityFeed: React.FC<ActivityFeedProps> = ({
           <div className="feed-create-header">
             <div className="feed-create-avatar">
               {currentUser?.avatar ? (
-                <img src={currentUser.avatar} alt={currentUser.username} />
+                <SafeImage src={currentUser.avatar} alt={currentUser.username} retryable={false} />
               ) : (
                 <div
                   style={{
@@ -176,7 +177,7 @@ export const ActivityFeed: React.FC<ActivityFeedProps> = ({
                       onClick={() => onSelectUserAddress?.(item.authorAddress)}
                     >
                       {item.authorAvatar ? (
-                        <img src={item.authorAvatar} alt={item.authorName} />
+                        <SafeImage src={item.authorAvatar} alt={item.authorName} retryable={false} />
                       ) : (
                         <div
                           style={{

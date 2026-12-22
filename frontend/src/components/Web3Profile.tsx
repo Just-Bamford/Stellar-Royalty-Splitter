@@ -17,6 +17,7 @@
 
 import { useEffect, useState } from "react";
 import { resolveIdentity, type Web3Identity } from "../services/web3-identity";
+import { logErrorSafely } from "../lib/error-logger";
 import "./Web3Profile.css";
 
 // ── Props ─────────────────────────────────────────────────────────────────────
@@ -94,7 +95,15 @@ function Avatar({ src, address, size, alt }: AvatarProps) {
           src={src!}
           alt={alt}
           className="web3-avatar__img"
-          onError={() => setImgError(true)}
+          onError={() => {
+            // Falls back to initials; log it so broken avatars are visible (#1631).
+            setImgError(true);
+            logErrorSafely(new Error(`Image failed to load: ${alt}`), {
+              level: "feature",
+              source: "image",
+              src,
+            });
+          }}
         />
       )}
     </div>

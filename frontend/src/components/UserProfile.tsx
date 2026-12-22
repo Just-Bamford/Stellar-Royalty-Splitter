@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { useSocialStore, ALL_BADGES, type UserProfileData } from "../store/socialStore";
 import { CopyButton } from "./CopyButton";
+import { SafeImage } from "./SafeImage";
 import "./UserProfile.css";
 import { TruncatedText } from "./TruncatedText";
 
@@ -71,21 +72,19 @@ export const UserProfile: React.FC<UserProfileProps> = ({
         <div className="profile-header-content">
           <div className="profile-avatar-row">
             <div className="profile-avatar-wrapper">
-              {profile.avatar ? (
-                <img
-                  src={profile.avatar}
-                  alt={profile.username}
-                  className="profile-avatar-img"
-                  onError={(e) => {
-                    // Fallback on image loading error
-                    (e.target as HTMLElement).style.display = "none";
-                  }}
-                />
-              ) : (
-                <div className="profile-avatar-fallback">
-                  {profile.username.slice(0, 2).toUpperCase()}
-                </div>
-              )}
+              {/* The profile picture is critical: on failure show the
+                  initials, an error message and a retry button (#1631). */}
+              <SafeImage
+                src={profile.avatar}
+                alt={profile.username}
+                className="profile-avatar-img"
+                critical={Boolean(profile.avatar)}
+                fallback={
+                  <div className="profile-avatar-fallback" role="img" aria-label={profile.username}>
+                    {profile.username.slice(0, 2).toUpperCase()}
+                  </div>
+                }
+              />
             </div>
 
             <div className="profile-actions">

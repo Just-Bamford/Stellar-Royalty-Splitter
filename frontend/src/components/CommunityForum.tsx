@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { useSocialStore, type ForumPost } from "../store/socialStore";
+import { SafeImage } from "./SafeImage";
 import "./CommunityForum.css";
 import { EmptyState } from "./EmptyState";
 import { TruncatedText } from "./TruncatedText";
@@ -387,10 +388,11 @@ export const CommunityForum: React.FC<CommunityForumProps> = ({
                         <td className="rank-badge">{rankEmoji}</td>
                         <td>
                           <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
-                            <img
+                            <SafeImage
                               src={user.avatar}
                               alt={user.username}
                               style={{ width: 36, height: 36, borderRadius: "50%" }}
+                              retryable={false}
                             />
                             <div style={{ display: "flex", flexDirection: "column" }}>
                               <span style={{ fontWeight: 700, color: "#fff" }}>{user.username}</span>

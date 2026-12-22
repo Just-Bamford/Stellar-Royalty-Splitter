@@ -1,0 +1,46 @@
+/* Image load failure fallback (#1631) */
+.safe-image-failed {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  max-width: 100%;
+}
+
+.safe-image-placeholder {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2rem;
+  min-height: 2rem;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #9ca3af;
+  color: #1f2937;
+  border-radius: inherit;
+  font-size: 0.7rem;
+  line-height: 1.1;
+  text-align: center;
+}
+
+.safe-image-placeholder__alt {
+  padding: 0.15rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.safe-image-error {
+  color: #dc2626;
+  font-size: 0.75rem;
+}
+
+.safe-image-retry {
+  padding: 0.1rem 0.5rem;
+  font-size: 0.7rem;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
