@@ -10,9 +10,52 @@
  *   quickbooks_oauth_state   — one-time CSRF state tokens for OAuth flow
  *   accounting_syncs         — a sync run (e.g. "synced all distributions")
  *   accounting_sync_items    — one row per QuickBooks entity created
+ *
+ * OAuth tokens are encrypted at rest (#1625): access_token and refresh_token
+ * are written as AES-256-GCM envelopes (crypto/encryption.js, keys from Vault
+ * or FIELD_ENCRYPTION_MASTER_KEY) and decrypted only in getQuickBooksTokens().
+ * Rows written before encryption are encrypted in place on first use.
  */
 
 import { db, countWrite } from "./core.js";
+import { decryptField, encryptField, isEncryptedField } from "../crypto/encryption.js";
+
+// AES-GCM associated data: binds each ciphertext to this table and column.
+const TOKEN_SCOPE = "integration:quickbooks";
+const ACCESS_TOKEN_FIELD = "quickbooks_connection.access_token";
+const REFRESH_TOKEN_FIELD = "quickbooks_connection.refresh_token";
+
+function encryptToken(value, field) {
+  if (value === null || value === undefined || isEncryptedField(value)) return value ?? null;
+  return encryptField(value, TOKEN_SCOPE, field);
+}
+
+let legacyTokensMigrated = false;
+
+/**
+ * Encrypts tokens stored in plaintext before #1625. Idempotent; runs on the
+ * first token read/write (the keyring is not loaded yet at import time).
+ */
+export function encryptLegacyQuickBooksTokens() {
+  ensureTables();
+  const rows = db.prepare("SELECT id, access_token, refresh_token FROM quickbooks_connection").all();
+  let updated = 0;
+  for (const row of rows) {
+    const access = encryptToken(row.access_token, ACCESS_TOKEN_FIELD);
+    const refresh = encryptToken(row.refresh_token, REFRESH_TOKEN_FIELD);
+    if (access !== row.access_token || refresh !== row.refresh_token) {
+      db.prepare("UPDATE quickbooks_connection SET access_token = ?, refresh_token = ? WHERE id = ?").run(access, refresh, row.id);
+      updated++;
+    }
+  }
+  if (updated > 0) countWrite();
+  legacyTokensMigrated = true;
+  return updated;
+}
+
+function ensureTokensEncrypted() {
+  if (!legacyTokensMigrated) encryptLegacyQuickBooksTokens();
+}
 
 // ─── Schema ────────────────────────────────────────────────────────────────────
 
@@ -102,6 +145,9 @@ function ensureTables() {
  */
 export function saveQuickBooksConnection(connection) {
   ensureTables();
+  ensureTokensEncrypted();
+  const accessToken = encryptToken(connection.accessToken, ACCESS_TOKEN_FIELD);
+  const refreshToken = encryptToken(connection.refreshToken, REFRESH_TOKEN_FIELD);
   const existing = db.prepare("SELECT id FROM quickbooks_connection ORDER BY id LIMIT 1").get();
   if (existing) {
     db.prepare(
@@ -118,8 +164,8 @@ export function saveQuickBooksConnection(connection) {
        WHERE id = ?`
     ).run(
       connection.realmId ?? null,
-      connection.accessToken ?? null,
-      connection.refreshToken ?? null,
+      accessToken,
+      refreshToken,
       connection.expiresAt ?? null,
       connection.status ?? null,
       connection.connectedAt ?? null,
@@ -138,13 +184,14 @@ export function saveQuickBooksConnection(connection) {
     )
     .run(
       connection.realmId ?? null,
-      connection.accessToken ?? null,
-      connection.refreshToken ?? null,
+      accessToken,
+      refreshToken,
       connection.expiresAt ?? null,
       connection.status ?? "connected",
       connection.connectedAt ?? new Date().toISOString()
     );
   countWrite();
+  // Callers get the plaintext they passed in; only the stored copy is encrypted.
   return { id: result.lastInsertRowid, ...connection };
 }
 
@@ -167,13 +214,19 @@ export function getQuickBooksConnection() {
  */
 export function getQuickBooksTokens() {
   ensureTables();
+  ensureTokensEncrypted();
   const row = db
     .prepare(
       `SELECT id, realm_id, access_token, refresh_token, token_expires_at, status
        FROM quickbooks_connection ORDER BY id LIMIT 1`
     )
     .get();
-  return row ?? null;
+  if (!row) return null;
+  return {
+    ...row,
+    access_token: decryptField(row.access_token, TOKEN_SCOPE, ACCESS_TOKEN_FIELD),
+    refresh_token: decryptField(row.refresh_token, TOKEN_SCOPE, REFRESH_TOKEN_FIELD),
+  };
 }
 
 /**
@@ -181,13 +234,14 @@ export function getQuickBooksTokens() {
  */
 export function updateQuickBooksAccessToken(accessToken, expiresAt) {
   ensureTables();
+  ensureTokensEncrypted();
   const result = db
     .prepare(
       `UPDATE quickbooks_connection
        SET access_token = ?, token_expires_at = ?, updated_at = CURRENT_TIMESTAMP
        WHERE id = 1`
     )
-    .run(accessToken, expiresAt ?? null);
+    .run(encryptToken(accessToken, ACCESS_TOKEN_FIELD), expiresAt ?? null);
   if (result.changes > 0) countWrite();
   return result.changes > 0;
 }
