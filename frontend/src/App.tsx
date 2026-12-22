@@ -58,6 +58,8 @@ import { ActivityFeed } from "./components/ActivityFeed";
 import { CommunityForum } from "./components/CommunityForum";
 import { useNotifications } from "./context/NotificationContext";
 import { ToastContainer } from "react-toastify";
+import { loadPreferences, savePreferences } from "./lib/userPreferences";
+import { usePreferenceSync } from "./hooks/usePreferenceSync";
 
 import "./App.css";
 
@@ -87,7 +89,9 @@ export default function App() {
   const [selectedProfileAddress, setSelectedProfileAddress] = useState<string | null>(null);
   const [initialLoading, setInitialLoading] = useState(true);
   const [sessionToast, setSessionToast] = useState<string | null>(null);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  // Layout preference: persisted and synced across tabs (#1629).
+  const [sidebarOpen, setSidebarOpen] = useState(() => loadPreferences().sidebarOpen);
+  usePreferenceSync(setSidebarOpen);
   const { addNotification } = useNotifications();
 
   const { connected: wsConnected } = useWebSocket({
@@ -740,7 +744,11 @@ export default function App() {
             className="sidebar-toggle-btn"
             aria-expanded={sidebarOpen}
             aria-controls="sidebar-cards"
-            onClick={() => setSidebarOpen((v) => !v)}
+            onClick={() => {
+              const next = !sidebarOpen;
+              setSidebarOpen(next);
+              savePreferences({ sidebarOpen: next });
+            }}
           >
             ⚙️ Wallet & Contract
             <span

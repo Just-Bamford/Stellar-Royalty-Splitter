@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { useSettings } from "../context/SettingsContext";
 import { SUPPORTED_LANGUAGES, type SupportedLanguage } from "../i18n/languages";
+import { savePreferences } from "../lib/userPreferences";
 
 interface LanguageSelectorProps {
   compact?: boolean;
@@ -15,6 +16,8 @@ export const LanguageSelector: React.FC<LanguageSelectorProps> = ({ compact = fa
   const handleLanguageChange = (languageCode: SupportedLanguage) => {
     void i18n.changeLanguage(languageCode);
     updateSettings({ language: languageCode });
+    // Persist it so it survives a reload and reaches other open tabs (#1629).
+    savePreferences({ language: languageCode });
   };
 
   const select = (

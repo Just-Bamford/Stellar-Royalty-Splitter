@@ -12,6 +12,7 @@ import { CopyButton } from "./CopyButton";
 import { PaymentPreferences } from "./PaymentPreferences";
 import { NotificationPreferences } from "./NotificationPreferences";
 import { LanguageSelector } from "./LanguageSelector";
+import { resetPreferences } from "../lib/userPreferences";
 import "./Settings.css";
 
 interface SettingsProps {
@@ -74,6 +75,9 @@ export const Settings: React.FC<SettingsProps> = ({
       };
       setLocalSettings(defaults);
       updateSettings(defaults);
+      // Theme, language and layout go back to their defaults too (#1629);
+      // the change event applies them to this tab and the storage event to others.
+      resetPreferences();
       showSaveStatus("✓ Settings reset to defaults!");
     }
   };

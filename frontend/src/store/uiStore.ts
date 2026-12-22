@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { devtools } from "zustand/middleware";
+import { savePreferences } from "../lib/userPreferences";
 
 export interface UIState {
   isDark: boolean;
@@ -41,7 +42,9 @@ export const useUIStore = create<UIState>()(
           (state) => {
             const next = !state.isDark;
             if (typeof window !== "undefined") {
-              localStorage.setItem(THEME_STORAGE_KEY, next ? "dark" : "light");
+              // Persisted with the other user preferences (#1629); also keeps
+              // the legacy "theme" key that getInitialDarkState reads.
+              savePreferences({ theme: next ? "dark" : "light" });
               document.documentElement.setAttribute("data-theme", next ? "dark" : "light");
             }
             return { isDark: next };
