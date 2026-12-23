@@ -132,15 +132,33 @@ When a request exceeds the limit, it is rejected immediately with HTTP 400:
 
 ### `GET /health`
 
-Liveness probe — confirms the API process is running. Does not touch the
-database or Horizon, so it's safe to poll frequently (deployment platforms,
-uptime monitors). Always returns `200` if the process can respond at all.
+Dependency-aware health check for load balancers / Kubernetes (#1671).
+Verifies the critical dependencies — database, cache (Redis when
+`REDIS_URL` is configured, otherwise the in-memory cache), and Stellar
+Horizon — in parallel. Returns `200` when every critical dependency is
+up and `503` when any is down, so a load balancer can remove unhealthy
+instances. Each check is capped by `HEALTH_CHECK_TIMEOUT_MS` (default
+4000, clamped to at most 4500) so the probe always completes within
+5 seconds. No authentication is required and the endpoint is exempt
+from rate limiting.
 
-**Response**
+**Response (healthy, `200`)**
 
 ```json
-{ "status": "ok", "network": "Testnet", "uptime": 1234.5 }
+{
+  "status": "healthy",
+  "ok": true,
+  "dependencies": { "database": "ok", "cache": "ok", "horizon": "ok" },
+  "network": "Testnet",
+  "uptime": 1234.5,
+  "responseTimeMs": 12,
+  "timestamp": "2026-12-21T20:00:00.000Z"
+}
 ```
+
+When a critical dependency is down the HTTP status is `503`,
+`status` is `"unhealthy"`, `ok` is `false`, and that dependency is
+reported as `"down"` in `dependencies`.
 
 ### `GET /ready`
 
@@ -795,7 +813,7 @@ environment variables:
 | `SOROBAN_RPC_TIMEOUT_MS` | `10000` | Per-call timeout for Soroban RPC (#273). On timeout the route returns HTTP 504 with `Soroban RPC timed out after Nms`. |
 | `HORIZON_TIMEOUT_MS` | `10000` | Per-call timeout for Horizon (fee fetch + health probe). |
 | `HORIZON_FEE_CACHE_MS` | `30000` | How long the recommended fee (#274) is cached before re-fetching. |
-| `HEALTH_CHECK_TIMEOUT_MS` | `5000` | Timeout for the `/health` Horizon connectivity probe. |
+| `HEALTH_CHECK_TIMEOUT_MS` | `4000` | Per-dependency timeout for the `/health` probe (clamped to at most 4500 so `/health` answers within 5s). |
 | `TRANSACTION_POLL_TIMEOUT_MS` | `60000` | Max time to poll Horizon for transaction confirmation (#297). |
 | `TRANSACTION_POLL_INTERVAL_MS` | `2000` | Delay between Horizon poll attempts (#297). |
 | `WEBHOOK_MAX_RETRIES` | `3` | Max delivery attempts per webhook (#295). |

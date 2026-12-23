@@ -151,6 +151,22 @@ export class RedisCacheClient {
   }
 
   /**
+   * Probe Redis with PING for health checks (#1671). Returns true only
+   * when the client is connected and Redis replies PONG; false when
+   * Redis is not configured, not connected, or errors (never throws).
+   */
+  async ping() {
+    if (!this.client || !this.available) return false;
+    try {
+      const reply = await this.client.ping();
+      return reply === "PONG";
+    } catch (err) {
+      logger.warn("Redis cache ping failed", { error: err.message });
+      return false;
+    }
+  }
+
+  /**
    * Get a value by key. Returns undefined on miss, on error, or when Redis
    * is unavailable (never throws).
    */
