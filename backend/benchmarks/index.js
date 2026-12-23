@@ -18,9 +18,11 @@ import { runAll, runBest, buildReport, writeReport, formatTable } from "./runner
 import validationScenarios from "./scenarios/validation.bench.js";
 import serializationScenarios from "./scenarios/serialization.bench.js";
 import httpScenarios from "./scenarios/http.bench.js";
-import dashboardScenarios from "./scenarios/dashboard.bench.js";
-import versioningScenarios from "./scenarios/versioning.bench.js";
-import compatScenarios from "./scenarios/compat.bench.js";
+// #1669: dashboard/versioning/compat scenario modules were imported here but
+// never existed in the repo, so `npm run bench:ci` crashed with
+// ERR_MODULE_NOT_FOUND before measuring anything. Only the scenario groups
+// that actually exist are loaded; --dashboard/--compat are accepted for
+// compatibility but currently add no scenarios (see note in main()).
 
 const SCENARIOS = [...validationScenarios, ...serializationScenarios, ...httpScenarios];
 
@@ -96,12 +98,12 @@ async function main() {
     );
   }
 
-  let scenarios = [...SCENARIOS, ...versioningScenarios];
-  if (args.dashboard) {
-    scenarios = [...scenarios, ...dashboardScenarios];
-  }
-  if (args.compat) {
-    scenarios = [...scenarios, ...compatScenarios];
+  let scenarios = [...SCENARIOS];
+  if (args.dashboard || args.compat) {
+    process.stderr.write(
+      "Note: --dashboard/--compat scenario groups do not exist yet; " +
+        "running the available groups only.\n"
+    );
   }
   if (args.apiVersion) {
     scenarios = scenarios.filter((s) => !s.apiVersion || s.apiVersion === args.apiVersion);

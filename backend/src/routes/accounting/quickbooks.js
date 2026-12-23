@@ -27,8 +27,8 @@ import {
   ensureAccountingSyncTables,
   getQuickBooksConnection,
   getUnsyncedDistributionTransactions,
-  getDistributionTransactionById,
-  getDistributionPayouts,
+  getDistributionTransactionsByIds,
+  getDistributionPayoutsForTransactions,
   createAccountingSync,
   updateAccountingSyncStatus,
   addAccountingSyncItem,
@@ -190,8 +190,11 @@ quickbooksRouter.post("/sync-distributions", requirePermission(PERMISSIONS.FINAN
       );
     }
 
+    // #1669: one batched query for explicit ids (was one query per id), and
+    // one batched payout query for the whole run below (was one per
+    // distribution — up to 500 queries for a full sync).
     const distributions = transactionIds?.length
-      ? transactionIds.map((id) => getDistributionTransactionById(id)).filter(Boolean)
+      ? getDistributionTransactionsByIds(transactionIds)
       : getUnsyncedDistributionTransactions(500);
 
     if (distributions.length === 0) {
@@ -213,8 +216,12 @@ quickbooksRouter.post("/sync-distributions", requirePermission(PERMISSIONS.FINAN
     let invoicesCreated = 0;
     let journalEntriesCreated = 0;
 
+    const payoutsByTransactionId = getDistributionPayoutsForTransactions(
+      distributions.map((distribution) => distribution.id)
+    );
+
     for (const distribution of distributions) {
-      const payouts = getDistributionPayouts(distribution.id);
+      const payouts = payoutsByTransactionId.get(distribution.id) ?? [];
 
       // Invoice per collaborator payout
       for (const payout of payouts) {

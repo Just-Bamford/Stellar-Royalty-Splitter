@@ -1264,6 +1264,23 @@ export function initializeDatabase() {
         );
       `,
     },
+    {
+      // #1669: dispute list queries filter by walletAddress (or status) and
+      // ORDER BY createdAt DESC LIMIT/OFFSET (getDisputesByWallet,
+      // getAllDisputes in database/disputes.js). The existing
+      // idx_disputes_wallet_status / idx_disputes_open indexes do not cover
+      // that ordering, so SQLite sorted the matching rows on every list
+      // request. These composites let both queries SEARCH + read in index
+      // order (verified with EXPLAIN QUERY PLAN in
+      // tests/query-performance.test.js).
+      version: 30,
+      sql: `
+        CREATE INDEX IF NOT EXISTS idx_disputes_wallet_created
+          ON disputes(walletAddress, createdAt DESC);
+        CREATE INDEX IF NOT EXISTS idx_disputes_status_created
+          ON disputes(status, createdAt DESC);
+      `,
+    },
     ];
 
   for (const migration of migrations) {
