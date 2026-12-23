@@ -10,13 +10,30 @@
 }
 
 .earnings-dashboard-empty,
-.earnings-dashboard-loading,
 .earnings-dashboard-error {
   padding: 3rem 1.5rem;
   display: flex;
   justify-content: center;
   align-items: center;
   width: 100%;
+}
+
+/*
+ * #1670: the loading state must occupy the same box as the loaded
+ * .earnings-dashboard (flex column, gap 1.5rem, max-width 1200px,
+ * padding 1.5rem). It previously shared the centered flex-row rule
+ * above, which squeezed the header, KPI grid and chart bars side by
+ * side into a narrow strip that bore no relation to the content.
+ */
+.earnings-dashboard-loading {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 1.5rem;
+  box-sizing: border-box;
 }
 
 .empty-card {

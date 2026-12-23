@@ -58,6 +58,7 @@ describe("RedisCacheClient — no REDIS_URL configured", () => {
     await expect(client.deleteByPrefix("srs:contract:")).resolves.toBe(0);
     await expect(client.publishInvalidation({ key: "srs:contract:x" })).resolves.toBe(false);
     await expect(client.subscribeToInvalidation(() => {})).resolves.toBe(false);
+    await expect(client.ping()).resolves.toBe(false);
     await expect(client.close()).resolves.toBeUndefined();
   });
 });
@@ -76,6 +77,10 @@ describe("RedisCacheClient — get/set/delete/TTL", () => {
 
   test("connect() resolves true and marks the client available", async () => {
     expect(client.available).toBe(true);
+  });
+
+  test("ping() resolves true when connected (#1671 health probe)", async () => {
+    await expect(client.ping()).resolves.toBe(true);
   });
 
   test("set() then get() round-trips a JSON-serializable value", async () => {

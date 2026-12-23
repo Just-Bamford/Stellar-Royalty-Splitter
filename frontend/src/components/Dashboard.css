@@ -417,10 +417,94 @@
 }
 
 /* ── Charts ── */
+/*
+ * #1670: .charts-section used to be a grid, which placed the heading
+ * row and .charts-grid side by side as grid columns, and .charts-grid
+ * / .chart-card had no CSS at all (ChartCard's utility classes have no
+ * framework behind them), so neither the loaded charts nor any
+ * skeleton could have a predictable height. The section is now the
+ * same flex column as every other .dashboard-section, the grid below
+ * is the chart layout, and each card is a fixed box: 1rem padding +
+ * header (title 0.875rem*1.6 + subtitle 0.75rem*1.6 + 0.25rem) +
+ * 0.75rem header margin + 280px chart body (Charts/* height={280}).
+ * DashboardSkeleton reuses these exact classes.
+ */
 .charts-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dash-gap);
+}
+
+.charts-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
   gap: var(--dash-gap);
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.chart-card {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-primary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--dash-radius);
+  padding: 1rem;
+  box-shadow: var(--shadow-sm);
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+.chart-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+  min-height: calc(0.875rem * 1.6 + 0.25rem + 0.75rem * 1.6);
+}
+
+.chart-card-header h3 {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.chart-card-header p {
+  margin: 0.25rem 0 0;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.chart-card-body {
+  height: 280px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.chart-range-selector {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.chart-range-btn {
+  min-height: 2rem;
+  padding: 0.25rem 0.65rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.chart-range-btn.active {
+  background: var(--accent-primary);
+  border-color: var(--accent-primary);
+  color: var(--text-inverse);
 }
 
 .chart-container {

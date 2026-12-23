@@ -231,7 +231,7 @@ export default function CollaboratorDirectory({
       <div className="card collaborator-directory">
         <span className="badge">Collaborator Directory</span>
         <span className="sr-only">Loading collaborators…</span>
-        <TableSkeleton rows={6} columns={5} label="Loading collaborator directory…" />
+        <TableSkeleton rows={6} columns={5} headerHeight={39} rowHeight={39} label="Loading collaborator directory…" />
       </div>
     );
   }

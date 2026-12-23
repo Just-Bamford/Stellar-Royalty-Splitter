@@ -150,7 +150,7 @@ export default function Web3Profile({
         aria-label="Loading identity…"
       >
         <div className={`web3-avatar web3-avatar--${size} web3-skeleton`} />
-        <div className="web3-profile__text">
+        <div className="web3-profile__body">
           <div className="web3-skeleton web3-skeleton--name" />
           {!compact && size !== "sm" && (
             <div className="web3-skeleton web3-skeleton--sub" />

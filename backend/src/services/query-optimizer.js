@@ -51,7 +51,9 @@ export function batchGetContributorStatus(contractId, addresses) {
 
   const placeholders = uniqueAddresses.map(() => "?").join(", ");
   const query = `
-    SELECT * FROM contributor_status
+    SELECT id, contractId, address, status, reason, suspendedAt,
+           deactivatedAt, updatedBy, createdAt, updatedAt
+    FROM contributor_status
     WHERE contractId = ? AND address IN (${placeholders})
   `;
 
@@ -99,7 +101,11 @@ export function batchGetTransactionDetails(txHashes) {
 
   const txPlaceholders = uniqueHashes.map(() => "?").join(", ");
   const txRows = db
-    .prepare(`SELECT * FROM transactions WHERE txHash IN (${txPlaceholders})`)
+    .prepare(
+      `SELECT id, txHash, contractId, type, initiatorAddress, requestedAmount,
+              tokenId, timestamp, blockTime, status, errorMessage
+       FROM transactions WHERE txHash IN (${txPlaceholders})`
+    )
     .all(...uniqueHashes);
 
   const txMap = new Map();
@@ -114,7 +120,8 @@ export function batchGetTransactionDetails(txHashes) {
     const payoutPlaceholders = txIds.map(() => "?").join(", ");
     const payoutRows = db
       .prepare(
-        `SELECT * FROM distribution_payouts
+        `SELECT id, transactionId, contractId, collaboratorAddress, amountReceived
+         FROM distribution_payouts
          WHERE transactionId IN (${payoutPlaceholders})`
       )
       .all(...txIds);
@@ -197,7 +204,11 @@ export function batchGetCollaboratorReputation(walletAddresses) {
   const placeholders = uniqueAddrs.map(() => "?").join(", ");
   const rows = db
     .prepare(
-      `SELECT * FROM collaborator_reputation
+      `SELECT walletAddress, totalPayoutsReceived, totalAmountReceived,
+              firstPayoutDate, lastPayoutDate, consecutiveMonthsActive,
+              missedPayoutOpportunities, averagePayoutAmount, trustScore,
+              reputationTier, lastCalculated, createdAt, updatedAt
+       FROM collaborator_reputation
        WHERE walletAddress IN (${placeholders})`
     )
     .all(...uniqueAddrs);
@@ -325,7 +336,11 @@ export function getOptimizedEarningsSummary(contractId, { forceRefresh = false }
 
   // Query precomputed summary table
   const row = db
-    .prepare(`SELECT * FROM earnings_summary_mv WHERE contractId = ?`)
+    .prepare(
+      `SELECT contractId, totalTransactions, totalDistributed, averagePayout,
+              uniqueCollaborators, lastPayoutAt, lastRefreshedAt
+       FROM earnings_summary_mv WHERE contractId = ?`
+    )
     .get(contractId);
 
   const STALE_THRESHOLD_MS = 5 * 60 * 1000; // 5 minutes

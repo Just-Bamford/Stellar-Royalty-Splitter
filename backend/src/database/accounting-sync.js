@@ -400,6 +400,75 @@ export function getDistributionPayouts(transactionId) {
 }
 
 /**
+ * Batch variant of getDistributionPayouts (#1669): fetch payout rows for many
+ * distribution transactions in ONE indexed query instead of one query per
+ * transaction (the QuickBooks sync loop previously issued up to 500).
+ *
+ * @param {number[]} transactionIds
+ * @returns {Map<number, Array<{collaboratorAddress: string, amountReceived: string}>>}
+ *   Map of transactionId -> payout rows (id ASC); every requested id is
+ *   present, with an empty array when it has no payouts.
+ */
+export function getDistributionPayoutsForTransactions(transactionIds) {
+  ensureTables();
+  const uniqueIds = [...new Set((transactionIds ?? []).filter((id) => Number.isInteger(id)))];
+  const payoutsByTxId = new Map(uniqueIds.map((id) => [id, []]));
+  if (uniqueIds.length === 0) return payoutsByTxId;
+
+  const placeholders = uniqueIds.map(() => "?").join(", ");
+  const rows = db
+    .prepare(
+      `SELECT transactionId, collaboratorAddress, amountReceived
+       FROM distribution_payouts
+       WHERE transactionId IN (${placeholders})
+       ORDER BY transactionId ASC, id ASC`
+    )
+    .all(...uniqueIds);
+
+  for (const row of rows) {
+    payoutsByTxId.get(row.transactionId)?.push({
+      collaboratorAddress: row.collaboratorAddress,
+      amountReceived: row.amountReceived,
+    });
+  }
+  return payoutsByTxId;
+}
+
+/**
+ * Batch variant of getDistributionTransactionById (#1669): fetch many
+ * distribute transactions (with payout count/total) in ONE query instead of
+ * mapping the single-row helper over the id list. Input order is preserved
+ * and ids with no matching distribution are omitted, matching the previous
+ * `.map(...).filter(Boolean)` behaviour in the QuickBooks sync route.
+ *
+ * @param {number[]} transactionIds
+ * @returns {object[]}
+ */
+export function getDistributionTransactionsByIds(transactionIds) {
+  ensureTables();
+  const ids = (transactionIds ?? []).filter((id) => Number.isInteger(id));
+  if (ids.length === 0) return [];
+
+  const uniqueIds = [...new Set(ids)];
+  const placeholders = uniqueIds.map(() => "?").join(", ");
+  const rows = db
+    .prepare(
+      `SELECT t.id, t.contractId, t.type, t.initiatorAddress, t.requestedAmount,
+              t.timestamp, t.status,
+              COUNT(dp.id) AS payoutCount,
+              SUM(CAST(dp.amountReceived AS REAL)) AS totalPayout
+       FROM transactions t
+       JOIN distribution_payouts dp ON dp.transactionId = t.id
+       WHERE t.type = 'distribute' AND t.id IN (${placeholders})
+       GROUP BY t.id`
+    )
+    .all(...uniqueIds);
+
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  return ids.map((id) => byId.get(id)).filter(Boolean);
+}
+
+/**
  * Fetch a single distribute transaction by id together with its payout count
  * and total payout (used when a sync is restricted to explicit ids).
  */

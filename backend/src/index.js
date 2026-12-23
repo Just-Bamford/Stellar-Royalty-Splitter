@@ -763,6 +763,7 @@ async function startServer() {
       }
     },
     onShutdown: () => {
+      stopHealthMonitor();
       stopAllTracking();
       if (digestInterval) {
         clearInterval(digestInterval);

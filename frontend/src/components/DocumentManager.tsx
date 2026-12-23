@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect, useCallback } from "react";
 import "./DocumentManager.css";
 import { EmptyState } from "./EmptyState";
 import { TruncatedText } from "./TruncatedText";
+import { useSubmitGuard } from "../hooks/useSubmitGuard";
 
 export type DocumentType =
   | "contract"
@@ -147,7 +148,11 @@ export const DocumentManager: React.FC<DocumentManagerProps> = ({
   const [uploadSigners, setUploadSigners] = useState<string>("");
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [uploadPin, setUploadPin] = useState<boolean>(true);
-  const [uploading, setUploading] = useState<boolean>(false);
+  // Duplicate-submit guards (#1668): the ref inside useSubmitGuard
+  // flips synchronously, so rapid clicks / Enter presses cannot start
+  // a second upload or share while one is already in flight.
+  const { isSubmitting: uploading, runSubmit: runUploadSubmit } = useSubmitGuard();
+  const { isSubmitting: isSharing, runSubmit: runShareSubmit } = useSubmitGuard();
 
   // New Version Form State
   const [versionSummary, setVersionSummary] = useState<string>("");
@@ -222,112 +227,110 @@ export const DocumentManager: React.FC<DocumentManagerProps> = ({
   };
 
   // Handle Document Creation / Upload
-  const handleCreateDocument = async (e: React.FormEvent) => {
+  const handleCreateDocument = (e: React.FormEvent) => {
     e.preventDefault();
     if (!uploadTitle.trim() || !uploadFile) {
       alert("Please provide a document title and file");
       return;
     }
 
-    try {
-      setUploading(true);
-      const fileContent = await readFileContent(uploadFile);
-      const signersArray = uploadSigners
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean);
-      const tagsArray = uploadTags
-        .split(",")
-        .map((t) => t.trim())
-        .filter(Boolean);
+    void runUploadSubmit(async () => {
+      try {
+        const fileContent = await readFileContent(uploadFile);
+        const signersArray = uploadSigners
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean);
+        const tagsArray = uploadTags
+          .split(",")
+          .map((t) => t.trim())
+          .filter(Boolean);
 
-      const payload = {
-        title: uploadTitle.trim(),
-        docType: uploadType,
-        contractId: contractId || null,
-        description: uploadDesc.trim(),
-        tags: tagsArray,
-        fileContent,
-        fileName: uploadFile.name,
-        mimeType: uploadFile.type || "application/octet-stream",
-        signers: signersArray,
-        ownerAddress: currentUserAddress,
-        pinToIpfs: uploadPin,
-      };
+        const payload = {
+          title: uploadTitle.trim(),
+          docType: uploadType,
+          contractId: contractId || null,
+          description: uploadDesc.trim(),
+          tags: tagsArray,
+          fileContent,
+          fileName: uploadFile.name,
+          mimeType: uploadFile.type || "application/octet-stream",
+          signers: signersArray,
+          ownerAddress: currentUserAddress,
+          pinToIpfs: uploadPin,
+        };
 
-      const res = await fetch(`${apiBaseUrl}/documents`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-user-id": currentUserAddress,
-        },
-        body: JSON.stringify(payload),
-      });
+        const res = await fetch(`${apiBaseUrl}/documents`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-user-id": currentUserAddress,
+          },
+          body: JSON.stringify(payload),
+        });
 
-      if (!res.ok) {
-        const errData = await res.json();
-        throw new Error(errData.error || "Document upload failed");
+        if (!res.ok) {
+          const errData = await res.json();
+          throw new Error(errData.error || "Document upload failed");
+        }
+
+        setShowUploadModal(false);
+        resetUploadForm();
+        fetchDocuments();
+      } catch (err: any) {
+        alert(`Error uploading document: ${err.message}`);
       }
-
-      setShowUploadModal(false);
-      resetUploadForm();
-      fetchDocuments();
-    } catch (err: any) {
-      alert(`Error uploading document: ${err.message}`);
-    } finally {
-      setUploading(false);
-    }
+    });
   };
 
   // Handle Uploading a New Version
-  const handleUploadNewVersion = async (e: React.FormEvent) => {
+  const handleUploadNewVersion = (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedDoc || !versionFile) {
       alert("Please select a file for the new version");
       return;
     }
 
-    try {
-      setUploading(true);
-      const fileContent = await readFileContent(versionFile);
-      const signersArray = versionSigners
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean);
+    void runUploadSubmit(async () => {
+      try {
+        const fileContent = await readFileContent(versionFile);
+        const signersArray = versionSigners
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean);
 
-      const payload = {
-        fileContent,
-        fileName: versionFile.name,
-        mimeType: versionFile.type || "application/octet-stream",
-        createdBy: currentUserAddress,
-        changeSummary: versionSummary.trim() || `Version update`,
-        signers: signersArray,
-      };
+        const payload = {
+          fileContent,
+          fileName: versionFile.name,
+          mimeType: versionFile.type || "application/octet-stream",
+          createdBy: currentUserAddress,
+          changeSummary: versionSummary.trim() || `Version update`,
+          signers: signersArray,
+        };
 
-      const res = await fetch(`${apiBaseUrl}/documents/${selectedDoc.id}/versions`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-user-id": currentUserAddress,
-        },
-        body: JSON.stringify(payload),
-      });
+        const res = await fetch(`${apiBaseUrl}/documents/${selectedDoc.id}/versions`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-user-id": currentUserAddress,
+          },
+          body: JSON.stringify(payload),
+        });
 
-      if (!res.ok) {
-        const errData = await res.json();
-        throw new Error(errData.error || "Version upload failed");
+        if (!res.ok) {
+          const errData = await res.json();
+          throw new Error(errData.error || "Version upload failed");
+        }
+
+        setShowVersionModal(false);
+        setVersionFile(null);
+        setVersionSummary("");
+        setVersionSigners("");
+        fetchDocuments();
+      } catch (err: any) {
+        alert(`Error creating version: ${err.message}`);
       }
-
-      setShowVersionModal(false);
-      setVersionFile(null);
-      setVersionSummary("");
-      setVersionSigners("");
-      fetchDocuments();
-    } catch (err: any) {
-      alert(`Error creating version: ${err.message}`);
-    } finally {
-      setUploading(false);
-    }
+    });
   };
 
   // Handle Document Download (with view-only vs download enforcement)
@@ -368,34 +371,36 @@ export const DocumentManager: React.FC<DocumentManagerProps> = ({
   };
 
   // Handle Share / Grant Permission
-  const handleShare = async (e: React.FormEvent) => {
+  const handleShare = (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedDoc || !shareAddress.trim()) return;
 
-    try {
-      const res = await fetch(`${apiBaseUrl}/documents/${selectedDoc.id}/share`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-user-id": currentUserAddress,
-        },
-        body: JSON.stringify({
-          collaboratorAddress: shareAddress.trim(),
-          permissionLevel: sharePermission,
-          grantedBy: currentUserAddress,
-        }),
-      });
+    void runShareSubmit(async () => {
+      try {
+        const res = await fetch(`${apiBaseUrl}/documents/${selectedDoc.id}/share`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-user-id": currentUserAddress,
+          },
+          body: JSON.stringify({
+            collaboratorAddress: shareAddress.trim(),
+            permissionLevel: sharePermission,
+            grantedBy: currentUserAddress,
+          }),
+        });
 
-      if (!res.ok) {
-        const errData = await res.json();
-        throw new Error(errData.error || "Sharing failed");
+        if (!res.ok) {
+          const errData = await res.json();
+          throw new Error(errData.error || "Sharing failed");
+        }
+
+        setShareAddress("");
+        loadDocumentDetails(selectedDoc.id);
+      } catch (err: any) {
+        alert(`Share error: ${err.message}`);
       }
-
-      setShareAddress("");
-      loadDocumentDetails(selectedDoc.id);
-    } catch (err: any) {
-      alert(`Share error: ${err.message}`);
-    }
+    });
   };
 
   // Revoke Permission
@@ -965,10 +970,12 @@ export const DocumentManager: React.FC<DocumentManagerProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="btn-primary"
+                  className="btn-primary btn-with-spinner"
                   disabled={uploading}
+                  aria-busy={uploading}
                   data-testid="submit-upload-btn"
                 >
+                  {uploading && <span className="btn-spinner" aria-hidden="true" />}
                   {uploading ? "Uploading to IPFS..." : "Upload & Store on IPFS"}
                 </button>
               </div>
@@ -1045,10 +1052,12 @@ export const DocumentManager: React.FC<DocumentManagerProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="btn-primary"
+                  className="btn-primary btn-with-spinner"
                   disabled={uploading}
+                  aria-busy={uploading}
                   data-testid="submit-version-btn"
                 >
+                  {uploading && <span className="btn-spinner" aria-hidden="true" />}
                   {uploading ? "Publishing Version..." : "Publish Version"}
                 </button>
               </div>
@@ -1096,8 +1105,15 @@ export const DocumentManager: React.FC<DocumentManagerProps> = ({
                     <option value="sign">Signer</option>
                     <option value="admin">Admin</option>
                   </select>
-                  <button type="submit" className="btn-primary" data-testid="submit-share-btn">
-                    Grant
+                  <button
+                    type="submit"
+                    className="btn-primary btn-with-spinner"
+                    disabled={isSharing}
+                    aria-busy={isSharing}
+                    data-testid="submit-share-btn"
+                  >
+                    {isSharing && <span className="btn-spinner" aria-hidden="true" />}
+                    {isSharing ? "Granting…" : "Grant"}
                   </button>
                 </form>
               </div>

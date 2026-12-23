@@ -248,6 +248,10 @@ export class SqlitePool {
    */
   release(conn) {
     const acquiredAt = this.#checkedOut.get(conn);
+    if (acquiredAt === undefined) {
+      if (!this.#connections.has(conn)) closeQuietly(conn);
+      return;
+    }
     this.#checkedOut.delete(conn);
     this.metrics.activeConnections--;
 
@@ -358,6 +362,9 @@ export class SqlitePool {
     for (const conn of this.#connections) closeQuietly(conn);
     this.#connections.clear();
     this.#available = [];
+    this.#checkedOut.clear();
+    this.metrics.activeConnections = 0;
+    this.#aboveWarn = false;
     // Defensive: any waiter still queued (drain normally guarantees none)
     // is rejected rather than left hanging forever.
     for (const waiter of this.#waiters.splice(0)) {

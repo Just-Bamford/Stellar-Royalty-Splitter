@@ -86,7 +86,7 @@ export function ChartCard({
       className={`chart-card flex flex-col rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-900 ${className ?? ''}`}
       data-testid="chart-card"
     >
-      <div className="mb-3 flex items-start justify-between gap-2">
+      <div className="chart-card-header mb-3 flex items-start justify-between gap-2">
         <div>
           <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">{title}</h3>
           {subtitle ? (
@@ -128,11 +128,11 @@ export function ChartCard({
           ) : null}
         </div>
       ) : loading ? (
-        <div className="flex h-48 items-center justify-center">
+        <div className="chart-card-body flex h-48 items-center justify-center">
           <div className="h-6 w-6 animate-spin rounded-full border-2 border-slate-300 border-t-blue-600" />
         </div>
       ) : (
-        <div ref={containerRef} className="min-h-48 w-full">{children}</div>
+        <div ref={containerRef} className="chart-card-body min-h-48 w-full">{children}</div>
       )}
     </section>
   );

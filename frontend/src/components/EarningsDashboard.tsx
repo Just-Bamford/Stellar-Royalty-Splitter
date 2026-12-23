@@ -5,7 +5,7 @@ import { queryClient } from "../lib/queryClient";
 import { formatCurrency, formatNumber } from "../utils/format";
 import { isCollaborator } from "../utils/collaborators";
 import { CopyButton } from "./CopyButton";
-import { Skeleton } from "./Skeleton";
+import { Skeleton, TableSkeleton } from "./Skeleton";
 import MultiContractComparison from "./MultiContractComparison";
 import { LiveEarningsCounter } from "./LiveEarningsCounter";
 import ContributorPerformanceComparison from "./ContributorPerformanceComparison";
@@ -328,20 +328,46 @@ export const EarningsDashboard: React.FC<EarningsDashboardProps> = ({
   }
 
   if (loading) {
+    // #1670: mirror the loaded layout box-for-box — header (h1
+    // 1.75rem*1.6 + subtitle 0.95rem*1.6), the .kpi-grid of .kpi-card
+    // boxes (header line + value + subtext inside the real card
+    // padding), a chart section, then the collaborators table section
+    // (6 columns; th 0.75rem*2 + 0.8rem*1.6 + 2px = 47px,
+    // td 0.85rem*2 + 0.9rem*1.6 + 1px = 51px). Widths are capped at
+    // 100% so the header bars cannot overflow narrow viewports.
     return (
-      <div className="earnings-dashboard-loading" data-testid="earnings-dashboard-loading">
+      <div
+        className="earnings-dashboard-loading"
+        data-testid="earnings-dashboard-loading"
+        role="status"
+        aria-live="polite"
+        aria-busy="true"
+        aria-label="Loading earnings dashboard…"
+      >
         <div className="skeleton-header">
-          <Skeleton width="280px" height="32px" />
-          <Skeleton width="400px" height="20px" className="mt-2" />
+          <Skeleton width="min(420px, 100%)" height="2.8rem" />
+          <Skeleton width="min(560px, 100%)" height="1.52rem" className="mt-1" />
         </div>
         <div className="kpi-grid">
-          <Skeleton height="110px" />
-          <Skeleton height="110px" />
-          <Skeleton height="110px" />
-          <Skeleton height="110px" />
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="kpi-card kpi-card-skeleton">
+              <Skeleton width="60%" height="1.4rem" />
+              <Skeleton width="80%" height="2.8rem" className="mt-2" />
+              <Skeleton width="70%" height="1.24rem" className="mt-1" />
+            </div>
+          ))}
         </div>
-        <Skeleton height="250px" className="mt-6" />
-        <Skeleton height="300px" className="mt-6" />
+        <Skeleton width="100%" height="306px" />
+        <section className="dashboard-section">
+          <Skeleton width="min(360px, 80%)" height="2rem" className="mb-4" />
+          <TableSkeleton
+            rows={5}
+            columns={6}
+            headerHeight={47}
+            rowHeight={51}
+            label="Loading collaborator earnings…"
+          />
+        </section>
       </div>
     );
   }

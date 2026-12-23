@@ -60,6 +60,7 @@ import { useNotifications } from "./context/NotificationContext";
 import { ToastContainer } from "react-toastify";
 import { loadPreferences, savePreferences } from "./lib/userPreferences";
 import { usePreferenceSync } from "./hooks/usePreferenceSync";
+import { saveScrollPosition, useScrollRestoration } from "./hooks/useScrollRestoration";
 
 import "./App.css";
 
@@ -93,6 +94,19 @@ export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(() => loadPreferences().sidebarOpen);
   usePreferenceSync(setSidebarOpen);
   const { addNotification } = useNotifications();
+
+  useScrollRestoration(currentPage);
+
+  useEffect(() => {
+    const handlePopState = (event: PopStateEvent) => {
+      if (typeof event.state?.page === "string") setCurrentPage(event.state.page);
+    };
+    window.addEventListener("popstate", handlePopState);
+    if (!window.history.state?.page) {
+      window.history.replaceState({ page: currentPage }, "", window.location.href);
+    }
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, [currentPage]);
 
   const { connected: wsConnected } = useWebSocket({
     walletAddress,
@@ -147,8 +161,11 @@ export default function App() {
   }
 
   function handlePageChange(page: string) {
+    if (page === currentPage) return;
+    saveScrollPosition(currentPage);
     localStorage.setItem("srs_currentPage", page);
     setCurrentPage(page);
+    window.history.pushState({ page }, "", window.location.href);
     // #524 — page_view is the canonical navigation analytics event. Page
     // name is enumerated (no PII) and the analytics tracker scrubs any
     // address-like value defensively even if a future page name leaks one.
@@ -701,11 +718,29 @@ export default function App() {
   };
 
   if (initialLoading) {
+    // #1670: reserve the app shell's exact boxes — the 76px sticky
+    // navigation bar (0.75rem vertical padding + 2rem logo line) and
+    // the .app-content row (sidebar + main column) — so the real shell
+    // replaces the skeleton without shifting anything. The previous
+    // 200x40 bar + 60vh block matched neither.
     return (
       <div className="app-wrapper">
-        <div className="app-loading">
-          <Skeleton width="200px" height="40px" className="mb-4" />
-          <Skeleton width="100%" height="60vh" />
+        <div
+          className="app-loading"
+          role="status"
+          aria-live="polite"
+          aria-busy="true"
+          aria-label="Loading application…"
+        >
+          <Skeleton width="100%" height="76px" className="app-loading-nav" />
+          <div className="app-content app-loading-content">
+            <Skeleton className="app-loading-sidebar" />
+            <div className="app-loading-main">
+              <Skeleton width="min(360px, 80%)" height="2.8rem" className="mb-4" />
+              <Skeleton width="100%" height="280px" className="mb-4" />
+              <Skeleton width="100%" height="280px" />
+            </div>
+          </div>
         </div>
       </div>
     );
