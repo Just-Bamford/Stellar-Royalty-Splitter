@@ -204,9 +204,29 @@ export default function InitializeForm({
   }
 
   function removeRow(i: number) {
-    setCollaborators((prev) =>
-      prev.filter((_: Collaborator, idx: number) => idx !== i),
+    setCollaborators((prev) => prev.filter((_, idx) => idx !== i));
+    setErrors((prev) =>
+      Object.entries(prev).reduce<Record<number, { address?: string; basisPoints?: string }>>(
+        (next, [key, row]) => {
+          const index = Number(key);
+          if (index !== i) next[index > i ? index - 1 : index] = row;
+          return next;
+        },
+        {},
+      ),
     );
+    setTouched((prev) =>
+      Object.entries(prev).reduce<Record<number, { address?: boolean; basisPoints?: boolean }>>(
+        (next, [key, row]) => {
+          const index = Number(key);
+          if (index !== i) next[index > i ? index - 1 : index] = row;
+          return next;
+        },
+        {},
+      ),
+    );
+    addressRefs.current = addressRefs.current.filter((_, index) => index !== i);
+    percentageRefs.current = percentageRefs.current.filter((_, index) => index !== i);
   }
 
   const total = collaborators.reduce(
