@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { useSocialStore, ALL_BADGES, type ActivityFeedItem } from "../store/socialStore";
 import "./ActivityFeed.css";
+import { useSubmitGuard } from "../hooks/useSubmitGuard";
 
 interface ActivityFeedProps {
   walletAddress: string | null;
@@ -28,21 +29,24 @@ export const ActivityFeed: React.FC<ActivityFeedProps> = ({
   >("all");
 
   const [newPostContent, setNewPostContent] = useState("");
+  const { isSubmitting, runSubmit } = useSubmitGuard();
 
   const handleCreatePost = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newPostContent.trim() || !walletAddress || !currentUser) return;
 
-    addFeedItem({
-      authorAddress: walletAddress,
-      authorName: currentUser.username,
-      authorAvatar: currentUser.avatar,
-      type: "update",
-      title: `${currentUser.username} shared an update`,
-      content: newPostContent.trim(),
-    });
+    void runSubmit(() => {
+      addFeedItem({
+        authorAddress: walletAddress,
+        authorName: currentUser.username,
+        authorAvatar: currentUser.avatar,
+        type: "update",
+        title: `${currentUser.username} shared an update`,
+        content: newPostContent.trim(),
+      });
 
-    setNewPostContent("");
+      setNewPostContent("");
+    });
   };
 
   const filteredFeed = feedItems.filter((item) => {
@@ -101,10 +105,12 @@ export const ActivityFeed: React.FC<ActivityFeedProps> = ({
                   </span>
                   <button
                     type="submit"
-                    className="feed-post-btn"
-                    disabled={!newPostContent.trim()}
+                    className="feed-post-btn btn-with-spinner"
+                    disabled={isSubmitting || !newPostContent.trim()}
+                    aria-busy={isSubmitting}
                   >
-                    Post Update 🚀
+                    {isSubmitting && <span className="btn-spinner" aria-hidden="true" />}
+                    {isSubmitting ? "Posting…" : "Post Update 🚀"}
                   </button>
                 </div>
               </form>

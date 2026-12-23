@@ -3,6 +3,7 @@ import { useSocialStore, type ForumPost } from "../store/socialStore";
 import "./CommunityForum.css";
 import { EmptyState } from "./EmptyState";
 import { TruncatedText } from "./TruncatedText";
+import { useSubmitGuard } from "../hooks/useSubmitGuard";
 
 interface CommunityForumProps {
   walletAddress: string | null;
@@ -50,29 +51,33 @@ export const CommunityForum: React.FC<CommunityForumProps> = ({
     setIsCreatingPost(true);
   };
 
+  const { isSubmitting, runSubmit } = useSubmitGuard();
+
   const handleSubmitPost = (e: React.FormEvent) => {
     e.preventDefault();
     if (!walletAddress || !currentUser || !postTitle.trim() || !postContent.trim()) return;
 
-    const tagsArray = postTags
-      .split(",")
-      .map((t) => t.trim().toLowerCase())
-      .filter((t) => t.length > 0);
+    void runSubmit(() => {
+      const tagsArray = postTags
+        .split(",")
+        .map((t) => t.trim().toLowerCase())
+        .filter((t) => t.length > 0);
 
-    createForumPost({
-      authorAddress: walletAddress,
-      authorName: currentUser.username,
-      authorAvatar: currentUser.avatar,
-      category: postCategory,
-      title: postTitle.trim(),
-      content: postContent.trim(),
-      tags: tagsArray.length > 0 ? tagsArray : [postCategory],
+      createForumPost({
+        authorAddress: walletAddress,
+        authorName: currentUser.username,
+        authorAvatar: currentUser.avatar,
+        category: postCategory,
+        title: postTitle.trim(),
+        content: postContent.trim(),
+        tags: tagsArray.length > 0 ? tagsArray : [postCategory],
+      });
+
+      setPostTitle("");
+      setPostContent("");
+      setPostTags("");
+      setIsCreatingPost(false);
     });
-
-    setPostTitle("");
-    setPostContent("");
-    setPostTags("");
-    setIsCreatingPost(false);
   };
 
   const handleAddComment = (postId: string) => {
@@ -582,8 +587,14 @@ export const CommunityForum: React.FC<CommunityForumProps> = ({
                 >
                   Cancel
                 </button>
-                <button type="submit" className="profile-btn profile-btn-primary">
-                  Publish Topic 🚀
+                <button
+                  type="submit"
+                  className="profile-btn profile-btn-primary btn-with-spinner"
+                  disabled={isSubmitting}
+                  aria-busy={isSubmitting}
+                >
+                  {isSubmitting && <span className="btn-spinner" aria-hidden="true" />}
+                  {isSubmitting ? "Publishing…" : "Publish Topic 🚀"}
                 </button>
               </div>
             </form>
