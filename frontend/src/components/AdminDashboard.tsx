@@ -159,7 +159,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <div className="contract-version-label">Contract Version</div>
           <div className="contract-version-value">
             {versionLoading ? (
-              <Skeleton width="80px" height="1.25rem" />
+              <Skeleton width="96px" height="2.1rem" />
             ) : (
               <code>v{contractVersion}</code>
             )}
@@ -197,10 +197,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         {loading ? (
           <div className="history-list" aria-busy="true" aria-label="Loading initialize history">
             {[1, 2, 3].map((i) => (
+              // #1670: bars at the loaded lines' heights — timestamp
+              // 0.9rem*1.6, then three detail rows whose code/status
+              // chips are 0.3rem*2 padding + 0.85rem*1.6 = 1.96rem,
+              // separated by the .history-details 0.25rem gap.
               <div key={i} className="history-item">
-                <Skeleton width="40%" height="0.875rem" className="mb-2" />
-                <Skeleton width="70%" height="1rem" className="mb-2" />
-                <Skeleton width="55%" height="1rem" />
+                <Skeleton width="40%" height="1.44rem" className="mb-2" />
+                <Skeleton width="70%" height="1.96rem" className="mb-1" />
+                <Skeleton width="55%" height="1.96rem" className="mb-1" />
+                <Skeleton width="65%" height="1.96rem" />
               </div>
             ))}
           </div>
@@ -273,7 +278,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <h3>Contract Version</h3>
                 <div className="version-info-block">
                   {versionLoading ? (
-                    <Skeleton width="80px" height="1.25rem" />
+                    <Skeleton width="96px" height="2.1rem" />
                   ) : (
                     <code>v{contractVersion}</code>
                   )}

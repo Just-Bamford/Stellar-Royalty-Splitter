@@ -212,16 +212,10 @@
   color: var(--text-secondary);
 }
 
-.timeline-loading {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-}
-
+/* #1670: skeleton items are real .timeline-item/.timeline-card boxes,
+   so no separate skeleton layout rules are needed. */
 .timeline-skeleton-item {
-  display: flex;
-  gap: 1rem;
-  align-items: flex-start;
+  animation: none;
 }
 
 /* Pagination */

@@ -11,6 +11,43 @@
   max-width: 100vw;
 }
 
+/* #1670: initial-loading skeleton shell — same boxes as Navigation
+   (76px bar) and .app-content (sidebar clamp + main column). */
+.app-loading {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.app-loading-nav {
+  border-radius: 0;
+}
+
+.app-loading-content {
+  align-items: flex-start;
+}
+
+.app-loading-sidebar {
+  width: clamp(240px, 22vw, 320px);
+  height: 420px;
+  flex-shrink: 0;
+}
+
+.app-loading-main {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+}
+
+@media (max-width: 1024px) {
+  /* .app-content stacks and .app-sidebar goes full-width here. */
+  .app-loading-sidebar {
+    width: 100%;
+    height: 120px;
+  }
+}
+
 .session-toast {
   position: fixed;
   top: var(--spacing-md);

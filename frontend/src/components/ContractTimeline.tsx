@@ -159,13 +159,25 @@ export const ContractTimeline: React.FC<ContractTimelineProps> = ({ contractId }
       {error && <p style={{ color: "var(--color-danger, red)", marginBottom: "1rem" }}>{error}</p>}
 
       {loading ? (
-        <div className="timeline-loading">
+        // #1670: reuse the loaded timeline's own boxes (.timeline
+        // track padding, .timeline-item margin, .timeline-card
+        // padding) with bars at the badge line height
+        // (0.2rem*2 padding + 0.75rem*1.6 = 1.6rem) and meta line
+        // height (0.78rem*1.6 = 1.25rem), so each placeholder item is
+        // exactly as tall as a loaded event card.
+        <div
+          className="timeline timeline-loading"
+          role="status"
+          aria-live="polite"
+          aria-busy="true"
+          aria-label="Loading contract timeline…"
+        >
           {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="timeline-skeleton-item">
-              <Skeleton width="1rem" height="1rem" circle className="timeline-skeleton-dot" />
-              <div style={{ flex: 1 }}>
-                <Skeleton width="40%" height="0.875rem" className="mb-2" />
-                <Skeleton width="70%" height="1rem" />
+            <div key={i} className="timeline-item timeline-skeleton-item">
+              <div className="timeline-dot default" aria-hidden="true" />
+              <div className="timeline-card">
+                <Skeleton width="40%" height="1.6rem" className="mb-2" />
+                <Skeleton width="70%" height="1.25rem" />
               </div>
             </div>
           ))}

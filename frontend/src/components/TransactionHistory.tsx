@@ -6,7 +6,7 @@ import { CopyButton } from "./CopyButton";
 import { TransactionDetailView } from "./TransactionDetailView";
 import { getStellarExpertTxUrl, formatTxHash } from "../lib/explorer";
 import { useNetwork } from "../context/NetworkContext";
-import { ListSkeleton } from "./Skeleton";
+import { TableSkeleton } from "./Skeleton";
 import { useTransactionHistory } from "../hooks/queries/useTransactionHistory";
 import { EmptyState } from "./EmptyState";
 import { TruncatedText } from "./TruncatedText";
@@ -548,7 +548,7 @@ export const TransactionHistory: React.FC<TransactionHistoryProps> = ({
       {transactions.length === 0 && loading && (
         <>
           <span className="sr-only">Loading transactions…</span>
-          <ListSkeleton items={5} label="Loading transactions…" />
+          <TableSkeleton rows={5} columns={6} headerHeight={45} rowHeight={53} label="Loading transactions…" />
         </>
       )}
 

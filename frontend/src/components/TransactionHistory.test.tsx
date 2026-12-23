@@ -100,7 +100,8 @@ describe("TransactionHistory loading states", () => {
     );
     const { container } = renderHistory({ contractId: MOCK_CONTRACT });
 
-    expect(container.querySelectorAll(".list-skeleton-item").length).toBe(5);
+    expect(container.querySelectorAll(".table-skeleton-row").length).toBe(5);
+    expect(container.querySelector(".table-skeleton-header")).toBeTruthy();
     expect(screen.getByRole("status")).toBeTruthy();
   });
 
