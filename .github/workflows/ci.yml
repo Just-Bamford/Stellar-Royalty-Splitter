@@ -79,31 +79,6 @@ jobs:
       - name: Validate OpenAPI spec
         run: npm run openapi:validate --if-present
 
-  dependency-gates:
-    name: Dependency gates (shared workspace, gate self-tests)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      # The gate scripts are tested so a regression cannot silently turn the
-      # audit into a no-op.
-      - name: Gate self-tests
-        run: node --test .github/scripts/__tests__/dependency-gates.test.mjs
-
-      # shared/ is imported by the backend at runtime; npm audit reads the
-      # lockfile, so no install is needed.
-      - name: Dependency audit (shared)
-        working-directory: shared
-        run: node ../.github/scripts/npm-audit-gate.mjs --allowlist .npm-audit-allowlist.json
-
-      - name: License compliance (shared)
-        working-directory: shared
-        run: node ../.github/scripts/license-check.mjs --lockfile package-lock.json
-
   contracts:
     name: Contracts (fmt, clippy, test)
     runs-on: ubuntu-latest

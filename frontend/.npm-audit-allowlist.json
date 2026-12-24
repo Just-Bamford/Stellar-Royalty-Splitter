@@ -12,6 +12,12 @@
       "package": "react-router",
       "reason": "ReDoS in matchPath trailing-slash handling; route patterns are static and defined in code, inputs are the browser's own URL (client-side only). Fixed only in react-router 7 (major upgrade of react-router-dom).",
       "expires": "2027-03-20"
+    },
+    {
+      "id": "GHSA-wp8c-jm64-5g84",
+      "package": "parse5",
+      "reason": "Denial of service through incorrect low-surrogate pairing in parse5 >=7.0.0 <8.1.1. Fix requires jsdom@31.3.0 (major upgrade). parse5 is a dev dependency used only for testing.",
+      "expires": "2027-03-20"
     }
   ]
 }
